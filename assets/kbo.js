@@ -11,16 +11,16 @@
 // 이 파일은 app.js 보다 먼저 읽힌다 — app.js 의 함수(recordStat·escapeHtml·showView 등)는 실행 시점에만 쓴다.
 
 const KBO_TEAMS = [
-  { name:'서울 LG',   c1:'#c30452', c2:'#ffffff' },
-  { name:'서울 두산', c1:'#12173f', c2:'#ffffff' },
-  { name:'서울 키움', c1:'#68222b', c2:'#c8a96b' },
-  { name:'인천 SSG',  c1:'#ce0e2d', c2:'#f5c518' },
-  { name:'수원 KT',   c1:'#2b2b2b', c2:'#e01f26' },
-  { name:'대전 한화', c1:'#fc4e00', c2:'#111111' },
-  { name:'대구 삼성', c1:'#0a4da2', c2:'#c9d2da' },
-  { name:'부산 롯데', c1:'#0a2856', c2:'#d2001c' },
-  { name:'광주 KIA',  c1:'#ea0029', c2:'#111111' },
-  { name:'창원 NC',   c1:'#1d467f', c2:'#a99274' },
+  { name:'서울 LG', short:'LG',   c1:'#c30452', c2:'#ffffff' },
+  { name:'서울 두산', short:'두산', c1:'#12173f', c2:'#ffffff' },
+  { name:'서울 키움', short:'키움', c1:'#68222b', c2:'#c8a96b' },
+  { name:'인천 SSG', short:'SSG',  c1:'#ce0e2d', c2:'#f5c518' },
+  { name:'수원 KT', short:'KT',   c1:'#2b2b2b', c2:'#e01f26' },
+  { name:'대전 한화', short:'한화', c1:'#fc4e00', c2:'#111111' },
+  { name:'대구 삼성', short:'삼성', c1:'#0a4da2', c2:'#c9d2da' },
+  { name:'부산 롯데', short:'롯데', c1:'#0a2856', c2:'#d2001c' },
+  { name:'광주 KIA', short:'KIA',  c1:'#ea0029', c2:'#111111' },
+  { name:'창원 NC', short:'NC',   c1:'#1d467f', c2:'#a99274' },
 ];
 const KB = {
   BASE: [[0,0],[63.64,63.64],[0,127.28],[-63.64,63.64]],   // 홈·1루·2루·3루
@@ -60,7 +60,7 @@ function startKbo(el) {
   const AUTO = !!window.__kbAuto;          // 시험용: 양 팀 모두 컴퓨터(kbotest.html)
   const SPEED = window.__kbSpeed || 1;     // 시험용: 시간 배속
   const G = { away:0, home:1, inning:1, half:0, outs:0, b:0, s:0, bases:[false,false,false],
-              rA:0, rH:0, over:false, msg:'', st:{ h:0, hr:0, xb:0, k:0, bb:0, pitches:0, contact:0, foul:0 } };
+              rA:0, rH:0, pc:[0, 0], over:false, msg:'', st:{ h:0, hr:0, xb:0, k:0, bb:0, pitches:0, contact:0, foul:0 } };
   if (window.__kbTest) window.__kbG = G;     // 시험 페이지에서 상태 확인용
   const userBats = () => G.half === 0;                // 내 팀 = 원정(선공)
   const userField = () => G.half === 1;
@@ -105,7 +105,7 @@ function startKbo(el) {
     const z0 = 5.2, T = 56 / spd;
     const vx = (tx - P.px - 0.5 * ax * T * T) / T;
     P.ball = { x:P.px, y:56, z:z0, vx, vy:-spd, vz:(2.6 - z0) / T, ax, kind:'pitch', held:false };   // 무릎~가슴 높이로
-    P.pitchSpd = spd; P.phase = 'pitch'; P.t = 0; G.st.pitches++;
+    P.pitchSpd = spd; P.phase = 'pitch'; P.t = 0; G.st.pitches++; G.pc[G.half]++;   // 투구 수(수비 팀 투수)
     if (cpuBat()) {                                   // 컴퓨터 타자: 직구 궤적만 보고 판단한다(변화구에 속는다)
       const pred = P.px + vx * T;
       const strikeLike = Math.abs(pred) <= KB.PLATE + 0.25;
@@ -334,7 +334,7 @@ function startKbo(el) {
   // ═════════ 아웃 ═════════
   function out(r, why) {
     const i = P.runners.indexOf(r); if (i >= 0) P.runners.splice(i, 1);
-    G.outs++; P.outsPlay++; kbSnd('out');
+    G.outs++; P.outsPlay++; kbSnd('out'); hud();
     for (const q of P.runners) if (q.orig > r.orig) q.forced = false;   // 뒤 주자(타자 포함)가 아웃되면 앞 주자들은 더 이상 밀리지 않는다(포스 해제)
     if (why === 'force' && G.outs >= 3) P.forceThird = true;
     if (r.batter && !r.reached1 && G.outs >= 3) P.forceThird = true;
@@ -545,7 +545,7 @@ function startKbo(el) {
         const s = 6 * dt;
         if (input.l) P.px -= s; if (input.r) P.px += s; P.px = clamp(P.px, -5, 5);
         P.f[0].x = P.px;
-        if (pressA) { const spd = input.u ? 88 : input.d ? 58 : 74; throwPitch(spd, P.px * 0.25 + R(-0.35, 0.35), 0); }
+        if (pressA) { const spd = input.u ? 58 : input.d ? 88 : 74; throwPitch(spd, P.px * 0.25 + R(-0.35, 0.35), 0); }   // ▲ 느린 공 · ▼ 빠른 공
         else if (pressB) {                                          // 방향+B = 그 베이스로 견제(▶1루 ▲2루 ◀3루)
           const k = input.r ? 1 : input.u ? 2 : input.l ? 3 : null;
           if (k == null) flash('방향키를 누른 채 B', '#e2e8f0');
@@ -594,6 +594,11 @@ function startKbo(el) {
         if (r === 'hr') return endPlay(true);
         if (b.kind === 'batted' && b.bounced && b.fair === false && !b.caughtFly) return endPitch('foul');
       } else { const h = P.f[P.holder]; b.x = h.x; b.y = h.y; b.z = 4; }
+      // 외야 안타(외야에 떨어진 페어 타구): 2·3루 주자는 홈까지, 1루 주자는 적어도 2루까지 — 내 주자·컴퓨터 주자 모두
+      if (!P.ofSend && b.kind === 'batted' && b.bounced && b.fair && !b.caughtFly && Math.hypot(b.x, b.y) > 135) {
+        P.ofSend = true;
+        for (const r of P.runners) if (!r.batter && r.ret == null) r.goal = r.orig >= 2 ? 4 : Math.max(Math.ceil(r.goal), 2);
+      }
       // 야수
       P.chT -= dt;
       if (!b.held && P.chT <= 0) { pickChaser(false); P.chT = 0.3; }
@@ -634,6 +639,7 @@ function startKbo(el) {
     }
     else if (P.phase === 'dead') {
       P.deadT += dt;
+      if (P.batter.swing >= 0 && P.batter.swing < SWING_END + 0.12) P.batter.swing += dt;   // 헛스윙도 끝까지 돌린다
       if (P.ball && !P.ball.held && P.ball.kind === 'batted') stepBall(P.ball, dt);
       if (P.deadT > 1.3) afterDead();
     }
@@ -727,11 +733,19 @@ function startKbo(el) {
     if (glove != null) { c.fillStyle = '#8b5a2b'; c.beginPath(); c.arc(x - 6.5, glove, 3.6, 0, 7); c.fill(); }
     c.restore();
   }
+  // 스윙 각도(라디안, 0 = 홈플레이트 쪽): 뒤로 든 배트(-2.5) → 앞(공 맞는 순간 ≈0, SWING_HIT) → 반대편 팔로스루(+2.7)
+  const SWING_END = 0.3;
+  const swingAng = (t) => { const u = Math.min(1, Math.max(0, t / SWING_END)); const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2; return -2.5 + e * 5.2; };
   function batterFig(c, x, y, k, body, cap, sw) {
     person(c, x, y, k, body, cap, 0, null);
-    c.save(); c.translate(x, y); c.scale(k, k);
-    const a = sw === 'bunt' ? 0.1 : sw < 0 ? -2.5 : -2.5 + Math.min(1, sw / 0.22) * 3.3;   // 번트 = 배트를 눕혀 앞으로 · 아니면 뒤로 든 배트 → 휘두름
-    c.translate(3, -8); c.rotate(a);
+    c.save(); c.translate(x, y); c.scale(k, k); c.translate(3, -8);
+    if (sw !== 'bunt' && sw > 0 && sw < SWING_END + 0.12) {                     // 배트가 지나간 자리(부채꼴 잔상)
+      const a1 = swingAng(sw), a0 = swingAng(Math.max(0, sw - 0.09));
+      c.save(); c.globalAlpha = 0.28 * (1 - Math.max(0, sw - SWING_END) / 0.12);
+      c.fillStyle = '#fff'; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 15.5, Math.min(a0, a1), Math.max(a0, a1)); c.closePath(); c.fill(); c.restore();
+    }
+    const a = sw === 'bunt' ? 0.1 : sw < 0 ? -2.5 : swingAng(sw);               // 번트 = 배트를 눕혀 앞으로
+    c.rotate(a);
     c.fillStyle = skin; c.beginPath(); c.arc(0, 0, 2, 0, 7); c.fill();
     c.fillStyle = '#a5713c'; rr(c, 1, -1.3, 14, 2.6, 1.3); c.fill();
     c.restore();
@@ -795,12 +809,6 @@ function startKbo(el) {
       c.lineWidth = 5; c.strokeStyle = 'rgba(15,23,42,.85)'; c.strokeText(P.flash.text, CW / 2, CH * 0.3);
       c.fillStyle = P.flash.color; c.fillText(P.flash.text, CW / 2, CH * 0.3); c.restore();
     }
-    // 볼카운트(작게, 왼쪽 아래)
-    c.save(); c.fillStyle = 'rgba(15,23,42,.72)'; rr(c, 6, CH - 52, 66, 46, 7); c.fill();
-    const dots = (n, on, col, y, lab) => { c.fillStyle = '#e2e8f0'; c.font = 'bold 11px sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(lab, 12, y);
-      for (let i = 0; i < n; i++) { c.fillStyle = i < on ? col : '#475569'; c.beginPath(); c.arc(30 + i * 12, y, 4, 0, 7); c.fill(); } };
-    dots(3, G.b, '#22c55e', CH - 42, 'B'); dots(2, G.s, '#eab308', CH - 29, 'S'); dots(2, G.outs, '#ef4444', CH - 16, 'O');
-    c.restore();
   }
 
   // ═════════ 화면(HTML) ═════════
@@ -822,11 +830,23 @@ function startKbo(el) {
       <div class="kbo-info kb-info"><div class="kbo-inn">${G.inning}회 ${G.half === 0 ? '▲초' : '▼말'}</div>${diamond()}</div>
     </div>`;
   }
+  function sbHTML() {
+    const A = KBO_TEAMS[G.away], H = KBO_TEAMS[G.home], F = fldTeam();
+    const row = (t, r, bat) => `<div class="sb-tr${bat ? ' bat' : ''}" style="--c1:${t.c1};--c2:${t.c2}"><i class="sb-lg">${escapeHtml(t.short.slice(0, 1))}</i><b>${escapeHtml(t.short)}</b><span class="sb-r">${r}</span></div>`;
+    const base = (on, x, y) => `<rect x="${x}" y="${y}" width="13" height="13" transform="rotate(45 ${x + 6.5} ${y + 6.5})" class="${on ? 'on' : ''}"/>`;
+    return `<div class="sb-top"><b class="sb-p">P</b><span class="sb-pn">${escapeHtml(F.short)} 투수</span><span class="sb-pc">⚾ ${G.pc[G.half]}</span></div>
+      <div class="sb-main">
+        <div class="sb-teams">${row(A, G.rA, G.half === 0)}${row(H, G.rH, G.half === 1)}</div>
+        <div class="sb-inn"><span class="${G.half === 0 ? 'on' : ''}">▲</span><b>${G.inning}</b><span class="${G.half === 1 ? 'on' : ''}">▼</span><em>${G.b}-${G.s}</em></div>
+        <div class="sb-bs"><svg viewBox="0 0 46 34">${base(G.bases[1], 16.5, 1)}${base(G.bases[2], 4, 13)}${base(G.bases[0], 29, 13)}</svg>
+          <div class="sb-outs"><i class="${G.outs >= 1 ? 'on' : ''}"></i><i class="${G.outs >= 2 ? 'on' : ''}"></i></div></div>
+      </div>`;
+  }
   function help() {
     if (!P) return '';
     if (userBats()) return P.phase === 'play' ? '<b>B</b> 모든 주자 진루 · <b>A</b> 모든 주자 귀루'
       : `방향키로 타석 위치 · <b>A</b> 스윙 · <b>B</b> 번트${P.bunt ? ' <b>(번트 자세 — B 한 번 더 누르면 풀기)</b>' : ''}`;
-    if (P.phase === 'pre') return '◀▶ 투수판 위치 · <b>A</b> 투구 (▲ 빠른 공 / ▼ 느린 공) · 방향+<b>B</b> 견제 (▶1루 ▲2루 ◀3루)';
+    if (P.phase === 'pre') return '◀▶ 투수판 위치 · <b>A</b> 투구 (▲ 느린 공 / ▼ 빠른 공) · 방향+<b>B</b> 견제 (▶1루 ▲2루 ◀3루)';
     if (P.phase === 'pitch') return '던진 공을 ◀▶ 로 휘게';
     return '노란 야수로 공을 잡고 · 방향+<b>A</b> 송구 (▶1루 ▲2루 ◀3루 ▼홈) · <b>A</b>만 누르면 투수에게 · 외야 공은 자동으로 쫓아가요';
   }
@@ -838,7 +858,7 @@ function startKbo(el) {
   let lastHud = '';
   function hud() {
     const bd = el.querySelector('#kbBoard'), msg = el.querySelector('#kbMsg'), hp = el.querySelector('#kbHelp');
-    if (bd) bd.innerHTML = scoreboard();
+    if (bd) bd.innerHTML = sbHTML();
     if (msg) msg.textContent = G.msg || '';
     if (hp) hp.innerHTML = help();
     const [la, lb] = labels(); const A = el.querySelector('#kbA small'), B = el.querySelector('#kbB small');
@@ -900,9 +920,8 @@ function startKbo(el) {
       return;
     }
     el.innerHTML = `<div class="mg kbo kb">
-      <div id="kbBoard"></div>
-      <div class="kbo-msg" id="kbMsg"></div>
-      <div class="kb-stage"><canvas class="kb-canvas" width="${CW * 2}" height="${CH * 2}"></canvas></div>
+      <div class="kb-stage"><canvas class="kb-canvas" width="${CW * 2}" height="${CH * 2}"></canvas>
+        <div class="kbsb" id="kbBoard"></div><div class="kb-msg" id="kbMsg"></div></div>
       <div class="kb-help" id="kbHelp"></div>
       <div class="kb-ctl">
         <div class="kb-dpad"><button data-d="u" aria-label="위">▲</button><button data-d="l" aria-label="왼쪽">◀</button><button data-d="r" aria-label="오른쪽">▶</button><button data-d="d" aria-label="아래">▼</button></div>
@@ -916,13 +935,13 @@ function startKbo(el) {
   function selectScreen() {
     stop();
     if (gb()) gb().onclick = () => showView('hub');
-    Object.assign(G, { away:0, home:1, inning:1, half:0, outs:0, b:0, s:0, bases:[false, false, false], rA:0, rH:0, over:false, msg:'', st:{ h:0, hr:0, xb:0, k:0, bb:0, pitches:0, contact:0, foul:0 } });
+    Object.assign(G, { away:0, home:1, inning:1, half:0, outs:0, b:0, s:0, bases:[false, false, false], rA:0, rH:0, pc:[0, 0], over:false, msg:'', st:{ h:0, hr:0, xb:0, k:0, bb:0, pitches:0, contact:0, foul:0 } });
     el.innerHTML = `<div class="mg kbo kbo-select">
       <div class="kbo-banner"><div class="kbo-msg">응원할 팀을 골라요 (선공·원정)</div></div>
       <div class="kbo-teamsel">${KBO_TEAMS.map((t, i) =>
         `<button data-i="${i}" style="--tc:${t.c1};--tc2:${t.c2}"><span class="kbo-cap"></span>${escapeHtml(t.name)}</button>`).join('')}</div>
       <div class="kbo-note">9회까지 · 경기장 전체를 보며 직접 치고, 던지고, 잡고, 달려요<br>
-        공격: 방향키 타석 위치 · A 스윙 · B 번트 · 친 뒤엔 B 진루 / A 귀루<br>수비: A 투구(▲빠른 공 ▼느린 공) · 방향+B 견제 · 야수 이동 · 방향+A 송구 · A만 = 투수에게</div>
+        공격: 방향키 타석 위치 · A 스윙 · B 번트 · 친 뒤엔 B 진루 / A 귀루<br>수비: A 투구(▲느린 공 ▼빠른 공) · 방향+B 견제 · 야수 이동 · 방향+A 송구 · A만 = 투수에게</div>
     </div>`;
     el.querySelectorAll('.kbo-teamsel button').forEach(b => b.onclick = () => {
       G.away = +b.dataset.i;

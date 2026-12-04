@@ -1,8 +1,8 @@
 // 앱 셸 오프라인 캐시. 캐시 이름 바꾸면 옛 캐시 자동 폐기.
-const CACHE = 'game-world-v151';
+const CACHE = 'game-world-v152';
 self.addEventListener('message', (e) => { if (e.data === 'skip-waiting') self.skipWaiting(); });
 // app.css/app.js 는 버전 쿼리(?v=)로 참조 — 배포마다 URL 이 바뀌어 옛 캐시가 절대 재사용되지 않는다.
-const ASSETS = ['./', './index.html', './assets/app.css?v=151', './assets/app.js?v=151', './assets/yeoubi-words.js?v=151', './assets/crossword-data.js?v=151', './assets/hwatu.js?v=151', './assets/freethrow.js?v=151', './assets/ddong.js?v=151', './assets/kbo.js?v=151', './manifest.webmanifest?v=151', './assets/icon.svg', './assets/icon-192.png', './assets/icon-512.png',
+const ASSETS = ['./', './index.html', './assets/app.css?v=152', './assets/app.js?v=152', './assets/yeoubi-words.js?v=152', './assets/crossword-data.js?v=152', './assets/hwatu.js?v=152', './assets/freethrow.js?v=152', './assets/ddong.js?v=152', './assets/kbo.js?v=152', './manifest.webmanifest?v=152', './assets/icon.svg', './assets/icon-192.png', './assets/icon-512.png',
   './assets/kbo-bg.jpg', './assets/bg/janggi.svg'];   // 게임 배경화면
 // 지도 맞히기용 국가 실루엣 — 완전 오프라인 위해 프리캐시
 // 화투 카드 그림 48장
