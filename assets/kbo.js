@@ -173,6 +173,7 @@ function startKbo(el) {
     if (d >= wall) {
       if (b.kind === 'batted' && !b.bounced && b.z > 9 && Math.abs(th) <= Math.PI/4) return 'hr';
       const k = (wall - 1) / d; b.x *= k; b.y *= k; b.vx *= -0.3; b.vy *= -0.3;
+      if (b.kind === 'batted' && !b.bounced) { b.bounced = true; if (b.fair === null) b.fair = Math.abs(th) <= Math.PI/4; }   // 펜스 맞고 나온 공 — 잡아도 뜬공 아웃 아님
     }
     if (b.y < -60) { b.y = -60; b.vy = Math.abs(b.vy) * 0.3; }
     return null;
@@ -212,7 +213,7 @@ function startKbo(el) {
     // 송구된 공은 받을 사람(커버 들어간 야수)이 있으면 그 사람이 잡는다
     if (!force && P.chaser != null && P.chaser !== best.q.i && P.ctrl === P.chaser && (input.u || input.d || input.l || input.r)) return;   // 조작 중이면 바꾸지 않음
     P.chaser = best.q.i; P.chasePt = best.pt;
-    if (userField() && !AUTO) P.ctrl = P.ball.thrown ? null : P.chaser;   // 송구 중엔 받는 야수가 알아서 베이스로
+    if (userField() && !AUTO) P.ctrl = (P.ball.thrown || P.chaser >= 6) ? null : P.chaser;   // 송구 중·외야 타구는 야수가 알아서(잡은 뒤 송구는 내가)
   }
 
   // ═════════ 주자 ═════════
@@ -290,6 +291,7 @@ function startKbo(el) {
     if (r.batter && !r.reached1 && G.outs >= 3) P.forceThird = true;
     flash(why === 'fly' ? '아웃! (뜬공)' : why === 'tag' ? '태그 아웃!' : why === 'off' ? '귀루 실패 아웃!' : '포스 아웃!', '#fca5a5');
     P.ev.push(r.batter ? 'batterOut' : 'runnerOut');
+    if (r.batter) P.batterOut = why;
     if (AUTO && P.log) (P.log.outs = P.log.outs || []).push(`${why}:o${r.orig}p${r.pos.toFixed(2)}g${r.goal}f${r.forced ? 1 : 0}t${P.playT.toFixed(1)}by${P.holder}`);
   }
   function checkOuts() {
@@ -357,8 +359,8 @@ function startKbo(el) {
       moveTo(q, q.hx, q.hy, sp * 0.6, dt);
     }
   }
-  function throwTo(base) {
-    const h = P.f[P.holder]; const [bx, by] = kbBaseXY(base);
+  function throwTo(base) {                                       // base: 0~3 베이스, 'P' 투수에게
+    const h = P.f[P.holder]; const [bx, by] = base === 'P' ? [P.f[0].x, P.f[0].y] : kbBaseXY(base);
     const d = Math.max(1, Math.hypot(bx - h.x, by - h.y)), T = d / KB.THROW;
     const b = P.ball;
     Object.assign(b, { held:false, thrown:true, by:P.holder, byT:P.playT, x:h.x, y:h.y, z:5,
@@ -368,7 +370,7 @@ function startKbo(el) {
   }
   function catchBall(q) {
     const b = P.ball;
-    const inAir = b.kind === 'batted' && !b.bounced;
+    const inAir = b.kind === 'batted' && !b.bounced && !b.thrown;
     b.held = true; b.thrown = false; b.vx = b.vy = b.vz = 0;
     P.holder = q.i; P.holdT = 0; P.chaser = null;
     if (!cpuField()) P.ctrl = q.i;
@@ -440,7 +442,10 @@ function startKbo(el) {
       const outs = P.outsPlay;
       if (br && outs) G.msg = '야수 선택 — 타자 출루';
       else if (br) { const b = Math.min(3, Math.round(br.pos)); G.msg = ['', '안타! 🙌', '2루타! 🙌', '3루타! 🙌'][b] || '출루'; G.st.h++; if (b >= 2) G.st.xb++; }
-      else G.msg = outs >= 2 ? '병살! 😱' : P.launch >= 14 ? '뜬공 아웃 🧤' : '땅볼 아웃 🧤';
+      else G.msg = outs >= 2 ? '병살! 😱'
+        : P.batterOut === 'fly' ? (P.launch >= 14 ? '뜬공 아웃 🧤' : '직선타 아웃 🧤')
+        : P.batterOut === 'tag' ? '태그 아웃 🧤'
+        : P.launch < 14 ? '땅볼 아웃 🧤' : '베이스에서 아웃 🧤';
       if (P.runsPlay > 0) G.msg += ` ${P.runsPlay}점`;
     }
     G.bases = [false, false, false];
@@ -553,7 +558,7 @@ function startKbo(el) {
         if (G.outs >= 3) return endPlay(false);
         if (cpuField()) cpuHolder();
         else if (pressA && P.ctrl === P.holder) {
-          const k = input.r ? 1 : input.u ? 2 : input.l ? 3 : input.d ? 0 : null;
+          const k = input.r ? 1 : input.u ? 2 : input.l ? 3 : input.d ? 0 : (P.holder !== 0 ? 'P' : null);   // 방향 없이 A = 투수에게
           if (k != null) throwTo(k);
         }
       }
@@ -747,7 +752,7 @@ function startKbo(el) {
     if (userBats()) return P.phase === 'play' ? '<b>B</b> 모든 주자 진루 · <b>A</b> 모든 주자 귀루' : '방향키로 타석 위치 · <b>A</b> 스윙';
     if (P.phase === 'pre') return '◀▶ 투수판 위치 · <b>A</b> 투구 (▲ 누르고 빠른 공 / ▼ 느린 공)';
     if (P.phase === 'pitch') return '던진 공을 ◀▶ 로 휘게';
-    return '노란 야수로 공을 잡고 · 방향+<b>A</b> 송구 (▶1루 ▲2루 ◀3루 ▼홈)';
+    return '노란 야수로 공을 잡고 · 방향+<b>A</b> 송구 (▶1루 ▲2루 ◀3루 ▼홈) · <b>A</b>만 누르면 투수에게 · 외야 공은 자동으로 쫓아가요';
   }
   function labels() {
     if (!P) return ['A', 'B'];
@@ -841,7 +846,7 @@ function startKbo(el) {
       <div class="kbo-teamsel">${KBO_TEAMS.map((t, i) =>
         `<button data-i="${i}" style="--tc:${t.c1};--tc2:${t.c2}"><span class="kbo-cap"></span>${escapeHtml(t.name)}</button>`).join('')}</div>
       <div class="kbo-note">9회까지 · 경기장 전체를 보며 직접 치고, 던지고, 잡고, 달려요<br>
-        공격: 방향키 타석 위치 · A 스윙 · B 진루 / A 귀루<br>수비: A 투구(▲빠른 공 ▼느린 공) · 야수 이동 · 방향+A 송구</div>
+        공격: 방향키 타석 위치 · A 스윙 · B 진루 / A 귀루<br>수비: A 투구(▲빠른 공 ▼느린 공) · 야수 이동 · 방향+A 송구 · A만 = 투수에게</div>
     </div>`;
     el.querySelectorAll('.kbo-teamsel button').forEach(b => b.onclick = () => {
       G.away = +b.dataset.i;
