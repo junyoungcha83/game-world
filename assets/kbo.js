@@ -281,6 +281,7 @@ function startKbo(el) {
       if (dir > 0 && Number.isInteger(np) && np > r.last) r.last = np;
       r.pos = np;
       if (r.ret != null && r.pos <= r.ret + 1e-6) { r.ret = null; r.last = r.pos; }      // 태그업(귀루) 완료
+      if (r.forced && r.pos >= r.orig + 1 - 1e-6) r.forced = false;                      // 밀려 간 베이스에 닿으면 포스 끝 — 이후엔 태그해야 아웃
       if (r.batter && r.pos >= 1 && !r.reached1) { r.reached1 = true; }
       if (r.pos >= 4) { score(r); }
     }
@@ -334,7 +335,7 @@ function startKbo(el) {
   function out(r, why) {
     const i = P.runners.indexOf(r); if (i >= 0) P.runners.splice(i, 1);
     G.outs++; P.outsPlay++; kbSnd('out');
-    if (r.batter) for (const q of P.runners) q.forced = false;
+    for (const q of P.runners) if (q.orig > r.orig) q.forced = false;   // 뒤 주자(타자 포함)가 아웃되면 앞 주자들은 더 이상 밀리지 않는다(포스 해제)
     if (why === 'force' && G.outs >= 3) P.forceThird = true;
     if (r.batter && !r.reached1 && G.outs >= 3) P.forceThird = true;
     flash(why === 'fly' ? '아웃! (뜬공)' : why === 'tag' ? '태그 아웃!' : why === 'off' ? '귀루 실패 아웃!' : '포스 아웃!', '#fca5a5');
@@ -352,7 +353,7 @@ function startKbo(el) {
         const [bx, by] = kbBaseXY(k);
         if (Math.hypot(h.x - bx, h.y - by) > 4.2) continue;
         const kk = k === 0 ? 4 : k;
-        if (r.forced && r.pos < kk && r.last === kk - 1) { out(r, 'force'); break; }
+        if (r.forced && kk === r.orig + 1 && r.pos < kk) { out(r, 'force'); break; }   // 포스 아웃: 밀려서 가야 하는 바로 다음 베이스, 아직 못 닿았을 때만
         if (r.ret === k && r.pos > k + 1e-6) { out(r, 'off'); break; }
       }
       if (!P.runners.includes(r)) continue;
