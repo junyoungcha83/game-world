@@ -38,7 +38,7 @@ body[data-game="janggi"] {
     linear-gradient(rgba(11,16,32,.74), rgba(11,16,32,.90)),
     url('bg/janggi.svg') center/cover fixed no-repeat, var(--bg);
 }
-body[data-game="kbo"] {
+body[data-game="kbo2"] {
   background:
     linear-gradient(rgba(11,16,32,.84), rgba(11,16,32,.94)),
     url('kbo-bg.jpg') center 20%/cover fixed no-repeat, var(--bg);
@@ -1042,3 +1042,30 @@ body[data-game="hwatu"] {
 .dd-logo { font-size: 1.8rem; font-weight: 900; color: #fbbf24; text-shadow: 0 3px 0 #78350f; }
 .dd-setup .ft-seg button.on { background: #92400e; border-color: #fbbf24; }
 .dd-cv { background: #7dd3fc; }
+
+/* ── 프로야구(필드 야구) — assets/kbo.js ── */
+.kb { gap:8px; }
+.kb .kb-board { padding:8px 10px; }
+.kb .kb-board .kbo-teams { gap:2px; }
+.kb .kb-board .kbo-trow { padding:3px 6px; }
+.kb .kb-info { margin-top:4px; }
+.kb .kb-info .kbo-diamond { width:46px; height:46px; }
+.kb .kbo-msg { font-size:.95rem; min-height:1.3em; }
+.kb-stage { width:100%; margin:0 auto; max-width:min(100%, calc((100dvh - var(--header-h) - var(--tab-h) - 330px) * 1.09)); min-width:min(100%, 260px); }
+.kb-canvas { width:100%; aspect-ratio:360/330; display:block; border-radius:12px; touch-action:none; box-shadow:0 6px 18px rgba(0,0,0,.35); }
+.kb-help { text-align:center; font-size:.78rem; color:var(--muted); min-height:1.2em; line-height:1.35; }
+.kb-ctl { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:0 4px; user-select:none; -webkit-user-select:none; touch-action:none; }
+.kb-dpad { display:grid; grid-template-columns:repeat(3, 46px); grid-template-rows:repeat(3, 46px); gap:2px; }
+.kb-dpad button { border:none; border-radius:10px; background:#1e293b; color:#e2e8f0; font-size:1rem; font-weight:800; touch-action:none; cursor:pointer; }
+.kb-dpad button.on, .kb-dpad button:active { background:#334155; transform:scale(.95); }
+.kb-dpad [data-d="u"] { grid-column:2; grid-row:1; }
+.kb-dpad [data-d="l"] { grid-column:1; grid-row:2; }
+.kb-dpad [data-d="r"] { grid-column:3; grid-row:2; }
+.kb-dpad [data-d="d"] { grid-column:2; grid-row:3; }
+.kb-ab { display:flex; gap:14px; align-items:center; }
+.kb-ab button { width:68px; height:68px; border-radius:50%; border:none; font-size:1.3rem; font-weight:900; color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1; cursor:pointer; touch-action:none; box-shadow:0 4px 0 rgba(0,0,0,.35); }
+.kb-ab button small { font-size:.66rem; font-weight:800; margin-top:3px; opacity:.92; }
+.kb-ab button:active { transform:translateY(2px); box-shadow:0 2px 0 rgba(0,0,0,.35); }
+.kb-a { background:#dc2626; margin-top:-26px; }
+.kb-b { background:#2563eb; margin-top:26px; }
+@media (max-width:380px) { .kb-dpad { grid-template-columns:repeat(3, 40px); grid-template-rows:repeat(3, 40px); } .kb-ab button { width:60px; height:60px; } }
