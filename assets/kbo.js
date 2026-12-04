@@ -77,7 +77,7 @@ function startKbo(el) {
   const input = { u:0, d:0, l:0, r:0 }; let pressA = false, pressB = false;
   let keyOff = null;
   const S0 = 1.3, Y0 = 108;                 // 기본 화면: 내야가 크게, 외야수는 위쪽 가장자리
-  const cam = { x:0, y:Y0, s:S0 };
+  const cam = { x:0, y:80, s:1.8, wide:false };
   const SWING_HIT = 0.14;                  // 스윙 시작부터 배트가 공을 만나는 순간까지(초)
 
   // ═════════ 한 투구(=한 플레이) 상태 ═════════
@@ -641,15 +641,25 @@ function startKbo(el) {
   // ═════════ 카메라·그리기 ═════════
   const CW = 360, CH = 330;
   const PX = (x, y, z) => [CW / 2 + (x - cam.x) * cam.s, CH * 0.6 - (y - cam.y) * cam.s * 0.7 - (z || 0) * cam.s * 0.7];
+  // 카메라: 투구·타격·내야 플레이는 내야를 크게(ZS·ZY), 공이 외야로 나가면 넓은 화면(S0·Y0, 멀리 가면 따라가며 더 넓게),
+  //         외야에서 잡은 공이 다시 내야로 들어오면(송구·들고 들어옴) 다시 크게. 들고남 경계는 150ft/125ft(왔다 갔다 떨지 않게).
+  const ZS = 1.8, ZY = 80;
   function camStep(dt) {
-    let tx = 0, ty = Y0, ts = S0;
+    let tx = 0, ty = ZY, ts = ZS;
     const b = P && P.ball;
-    if (b && P.phase !== 'pre' && P.phase !== 'pitch' && b.kind === 'batted') {      // 공이 멀리 가면 따라가며 넓게
-      const need = Math.max(Math.abs(b.x) / 125, (b.y - 10) / 245, 1);
-      if (need > 1) { ts = S0 / need; tx = b.x * 0.35; ty = Y0 + (b.y - 245) * 0.5; }
-      ty = Math.max(ty, Y0);
+    if (P && P.phase === 'pre') cam.wide = false;
+    if (b && (P.phase === 'play' || (P.phase === 'dead' && P.result === 'play')) && b.kind === 'batted') {
+      const pt = b.held && P.holder != null ? P.f[P.holder] : b, d = Math.hypot(pt.x, pt.y);
+      if (!cam.wide && d > 150) cam.wide = true;
+      else if (cam.wide && d < 125 && (b.held || b.thrown)) cam.wide = false;
+      if (cam.wide) {
+        tx = 0; ty = Y0; ts = S0;
+        const need = Math.max(Math.abs(b.x) / 125, (b.y - 10) / 245, 1);      // 공이 멀리 가면 따라가며 더 넓게
+        if (need > 1) { ts = S0 / need; tx = b.x * 0.35; ty = Y0 + (b.y - 245) * 0.5; }
+        ty = Math.max(ty, Y0);
+      }
     }
-    const k = Math.min(1, dt * 3);
+    const k = Math.min(1, dt * (cam.wide ? 3.5 : 2.5));
     cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k; cam.s += (ts - cam.s) * k;
   }
   function poly(c, pts) { c.beginPath(); pts.forEach(([x, y], i) => { const [sx, sy] = PX(x, y); i ? c.lineTo(sx, sy) : c.moveTo(sx, sy); }); c.closePath(); }
