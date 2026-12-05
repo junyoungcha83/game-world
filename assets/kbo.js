@@ -237,7 +237,7 @@ function startKbo(el) {
     // 베이스로 던진 공(아직 공중): 그 베이스를 맡은 야수가 베이스에 서서 받는다 — 앞으로 나와 받으면 포스 아웃이 안 되므로
     if (P.ball.thrown && P.ball.toBase != null && P.ball.z > 0.3) {
       const k = P.ball.toBase; P.chaser = null;
-      const i = k === 'P' ? 0 : coverMap()[k];
+      const i = P.ball.toCover != null ? P.ball.toCover : k === 'P' ? 0 : coverMap()[k];
       if (i != null && i !== P.ball.by) {
         const [bx, by] = k === 'P' ? [P.f[0].x, P.f[0].y] : kbBaseXY(k);
         P.chaser = i; P.chasePt = { x:bx, y:by };
@@ -388,7 +388,8 @@ function startKbo(el) {
       const sp = KB.FIELD * (q.i >= 6 ? 1.12 : 1);
       if (P.ctrl === q.i && !cpuField()) {                         // 내가 조작하는 야수
         const dx = (input.r ? 1 : 0) - (input.l ? 1 : 0), dy = (input.u ? 1 : 0) - (input.d ? 1 : 0);
-        if (dx || dy) { const n = Math.hypot(dx, dy); q.x += dx / n * sp * 1.05 * dt; q.y += dy / n * sp * 1.05 * dt; P.idle = 0; }
+        if ((dx || dy) && !(q.runTo && P.playT < (P.runLock || 0))) { const n = Math.hypot(dx, dy); q.x += dx / n * sp * 1.05 * dt; q.y += dy / n * sp * 1.05 * dt; P.idle = 0; q.runTo = null; }
+        else if (q.runTo && P.holder === q.i) moveTo(q, q.runTo[0], q.runTo[1], sp * 1.1, dt);     // A 로 '직접 밟기'를 골랐으면 베이스까지 자동으로
         else {                                                      // 0.8초 동안 손을 안 대면 알아서 공 쪽으로(도움)
           P.idle = (P.idle || 0) + dt;
           if (P.idle > 0.8 && P.holder !== q.i && P.chasePt && P.playT > KB.REACT) moveTo(q, P.chasePt.x, P.chasePt.y, sp, dt);
@@ -400,7 +401,7 @@ function startKbo(el) {
         if (q.runTo) moveTo(q, q.runTo[0], q.runTo[1], sp, dt);
         continue;
       }
-      if (P.chaser === q.i && P.chasePt) { moveTo(q, P.chasePt.x, P.chasePt.y, sp, dt); continue; }
+      if (P.chaser === q.i && P.chasePt) { moveTo(q, P.chasePt.x, P.chasePt.y, sp * (P.ball && P.ball.thrown ? COVER_SP : 1), dt); continue; }
       if (covBy[q.i] != null) { const [bx, by] = kbBaseXY(covBy[q.i]); moveTo(q, bx + (covBy[q.i] === 1 ? -1.5 : covBy[q.i] === 3 ? 1.5 : 0), by + (covBy[q.i] === 0 ? -1 : 0), sp, dt); continue; }
       if (q.i >= 6 && P.chaser != null && P.ball) {                // 외야수: 공 쪽으로 백업
         moveTo(q, (q.hx * 2 + P.ball.x) / 3, (q.hy * 2 + P.ball.y) / 3, sp * 0.7, dt); continue;
@@ -408,11 +409,18 @@ function startKbo(el) {
       moveTo(q, q.hx, q.hy, sp * 0.6, dt);
     }
   }
+  const COVER_SP = 1.25;                                         // 송구를 받으러 베이스로 들어가는 야수는 전력으로
   function throwTo(base) {                                       // base: 0~3 베이스, 'P' 투수에게
     const h = P.f[P.holder]; const [bx, by] = base === 'P' ? [P.f[0].x, P.f[0].y] : kbBaseXY(base);
-    const d = Math.max(1, Math.hypot(bx - h.x, by - h.y)), T = d / KB.THROW;
+    const ci = base === 'P' ? 0 : coverMap()[base];               // 받을 야수(공 든 사람은 빼고 고른다)
+    const d = Math.max(1, Math.hypot(bx - h.x, by - h.y));
+    let T = d / KB.THROW;
+    if (ci != null && ci !== P.holder) {                           // 받을 야수가 아직 멀면 그가 닿는 때에 맞춰(너무 느린 공은 안 되게)
+      const c = P.f[ci], eta = Math.hypot(bx - c.x, by - c.y) / (KB.FIELD * COVER_SP);
+      T = Math.max(T, Math.min(eta + 0.12, d / 35));
+    }
     const b = P.ball;
-    Object.assign(b, { held:false, thrown:true, toBase:base, by:P.holder, byT:P.playT, x:h.x, y:h.y, z:5,
+    Object.assign(b, { held:false, thrown:true, toBase:base, toCover:ci, by:P.holder, byT:P.playT, x:h.x, y:h.y, z:5,
                        vx:(bx - h.x) / T, vy:(by - h.y) / T, vz:(0.5 * KB.G * T * T - 1) / T });
     h.runTo = null; P.holder = null; P.holdT = 0; kbSnd('throw');
     P.chaser = null; pickChaser(true);
@@ -449,7 +457,7 @@ function startKbo(el) {
       if (tt < tr && (!best || kk > best.kk)) best = { k, kk, dSelf };
     }
     if (best) {
-      if (best.dSelf < 18) h.runTo = kbBaseXY(best.k);
+      if (best.dSelf < 22 || coverMap()[best.k] === h.i) h.runTo = kbBaseXY(best.k);
       else throwTo(best.k);
       return;
     }
@@ -629,7 +637,9 @@ function startKbo(el) {
         if (cpuField()) cpuHolder();
         else if (pressA && P.ctrl === P.holder) {
           const k = input.r ? 1 : input.u ? 2 : input.l ? 3 : input.d ? 0 : (P.holder !== 0 ? 'P' : null);   // 방향 없이 A = 투수에게
-          if (k != null) throwTo(k);
+          const h = P.f[P.holder];
+          if (k != null && k !== 'P' && (coverMap()[k] === P.holder || Math.hypot(kbBaseXY(k)[0] - h.x, kbBaseXY(k)[1] - h.y) < 22)) { h.runTo = kbBaseXY(k); P.idle = 0; P.runLock = P.playT + 0.4; }   // 베이스가 가까우면 직접 밟으러(누르던 방향키는 0.4초 무시)
+          else if (k != null) throwTo(k);
         }
       }
       // 끝: 공을 잡고 있고 모든 주자가 베이스에 서 있을 때
