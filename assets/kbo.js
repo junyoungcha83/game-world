@@ -25,7 +25,7 @@ const KBO_TEAMS = [
 const KB = {
   BASE: [[0,0],[63.64,63.64],[0,127.28],[-63.64,63.64]],   // 홈·1루·2루·3루
   MOUND: 60.5, G: 32,
-  RUN: 26.5,        // 주자 속도(ft/s)
+  RUN: 28,          // 주자 속도(ft/s)
   LEAD: 0.1,        // 투구 때 주자가 베이스에서 떨어져 있는 거리(베이스 사이의 10%)
   FIELD: 21,        // 야수 속도(외야수는 1.12배)
   REACT: 0.3,       // 타구가 나오고 야수가 움직이기 시작할 때까지(초)
@@ -441,7 +441,7 @@ function startKbo(el) {
   }
   // 공을 든 컴퓨터 야수: 잡을 수 있는 주자를 골라 던지거나 직접 밟는다
   function cpuHolder() {
-    if (P.holdT < 0.45) return;                                    // 공을 빼서 던질 준비
+    if (P.holdT < 0.6) return;                                     // 공을 빼서 던질 준비
     const h = P.f[P.holder];
     let best = null;
     for (const r of P.runners) {
@@ -767,10 +767,13 @@ function startKbo(el) {
   function umpireFig(c, x, y, k) { c.save(); c.translate(x, y); c.scale(k, k); shadow(c, 0, 5, 6);
     c.fillStyle = '#111827'; rr(c, -5, -9, 10, 11, 4); c.fill(); c.fillStyle = skin; c.beginPath(); c.arc(0, -12, 4.2, 0, 7); c.fill();
     c.fillStyle = '#111827'; c.beginPath(); c.arc(0, -13, 4.4, Math.PI, Math.PI * 2); c.fill(); c.restore(); }
+  // 공 원근감: 높이 뜰수록 공이 크게(최대 약 3.5배), 땅 그림자는 작고 옅게 — 뜬공·땅볼이 한눈에 구별되게
+  const ballR = (z) => Math.max(1.8, cam.s * 1.6) * (1 + Math.min(Math.max(z, 0), 110) / 36);
   function ballFig(c, b) {
     const [gx, gy] = PX(b.x, b.y, 0), [x, y] = PX(b.x, b.y, b.z);
-    const r = Math.max(1.8, cam.s * 1.6 + b.z * 0.03);
-    c.save(); c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.ellipse(gx, gy, r * 1.1, r * 0.5, 0, 0, 7); c.fill();
+    const r0 = Math.max(1.8, cam.s * 1.6), r = ballR(b.z), hi = Math.min(1, Math.max(0, b.z) / 60);
+    c.save(); c.fillStyle = `rgba(0,0,0,${0.42 - hi * 0.24})`; c.beginPath(); c.ellipse(gx, gy, r0 * (1.15 - hi * 0.35), r0 * (0.55 - hi * 0.17), 0, 0, 7); c.fill();
+    if (b.z > 3) { c.strokeStyle = 'rgba(255,255,255,.22)'; c.lineWidth = 1; c.setLineDash([2, 3]); c.beginPath(); c.moveTo(gx, gy); c.lineTo(x, y); c.stroke(); c.setLineDash([]); }   // 그림자와 공 사이 점선 = 높이
     c.fillStyle = '#fff'; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
     c.strokeStyle = '#e11d48'; c.lineWidth = Math.max(0.7, r * 0.25); c.beginPath(); c.arc(x - r * 0.4, y, r * 0.9, -0.7, 0.7); c.stroke(); c.restore();
   }
@@ -805,6 +808,11 @@ function startKbo(el) {
       items.push({ y:ry, d:() => { const [x, y] = PX(rx, ry); person(c, x, y, k, bT.c1, bT.c2, r.pos !== r.goal ? t * 3.2 : 0, null); } });
     }
     items.sort((a, b) => b.y - a.y).forEach(it => it.d());
+    // 친 공·송구가 지나간 자리(옅은 잔상) — 뜬공은 커졌다 작아지는 점들, 땅볼은 땅 위 한 줄
+    if (P.ball && !P.ball.held && P.ball.kind !== 'pitch' && P.phase !== 'pre') {
+      P.trail = P.trail || []; P.trail.push({ x:P.ball.x, y:P.ball.y, z:P.ball.z }); if (P.trail.length > 12) P.trail.shift();
+      P.trail.forEach((t, i) => { const [tx, ty] = PX(t.x, t.y, t.z); c.fillStyle = `rgba(255,255,255,${0.05 + i * 0.02})`; c.beginPath(); c.arc(tx, ty, ballR(t.z) * 0.8, 0, 7); c.fill(); });
+    } else if (P.trail) P.trail = null;
     if (P.ball && !(P.ball.held && P.phase === 'dead')) {
       const b = P.ball;
       if (b.kind === 'pitch') {                         // 투구는 홈 근처 그림 배율에 맞춰 옆으로 벌린다
