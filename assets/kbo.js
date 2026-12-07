@@ -1,7 +1,7 @@
 // ── 프로야구 (필드 야구) — 스포츠 ─────────────────────────────
 // 경기장 전체를 위에서 내려다보는 한 화면에서 타격·투구·수비·주루를 모두 직접 조작한다.
 //  · 공격(초, 내 팀): ◀▲▶▼ 타석 안 위치 이동 · A 스윙.
-//      공이 맞으면 주자는 한 베이스씩 자동으로 뛰고, 그다음은 B 진루 · A 귀루(모든 주자 함께).
+//      공이 맞으면 주자는 한 베이스씩 자동으로 뛰고, 그다음은 A 진루 · B 귀루(방향키를 누른 채면 그 주자만). 뜬공이면 멈춰 지켜본다.
 //  · 수비(말): ◀▶ 투수판 위치 · A 투구(누르는 순간 ▲ 빠른 공 · ▼ 느린 공) · 던진 뒤 ◀▶ 로 공을 휘게.
 //      타구가 나오면 공에 가장 가까운 야수(노란 표시)를 방향키로 움직여 잡고,
 //      방향키를 누른 채 A 로 송구(▶ 1루 · ▲ 2루 · ◀ 3루 · ▼ 홈). 공을 든 채 베이스를 밟거나 주자를 태그해도 아웃.
@@ -153,7 +153,7 @@ function startKbo(el) {
       if (Number.isInteger(r.pos)) r.pos += KB.LEAD;            // 리드하고 있던 만큼 앞에서 출발(투구 전에 이미 리드했으면 그대로)
       let forced = true; for (let k = 1; k < r.orig; k++) if (!occ[k]) forced = false;
       r.forced = forced;
-      if (!cpuBat()) r.goal = r.orig + 1;                      // 내 주자: 한 베이스씩 자동으로 뛴다
+      if (!cpuBat()) r.goal = P.fly ? r.pos : r.orig + 1;      // 내 주자: 땅볼·직선타는 한 베이스 자동, 뜬공이면 그 자리에 멈춰 지켜본다(A 진루·B 귀루)
       else r.goal = P.fly ? Math.max(r.pos, r.orig + 0.45) : r.orig + 1;   // 컴퓨터 주자: 뜬공이면 반쯤 나가서 기다린다
     }
     sortRunners();
@@ -607,6 +607,12 @@ function startKbo(el) {
         P.ofSend = true;
         for (const r of P.runners) if (!r.batter && r.ret == null) r.goal = r.orig >= 2 ? 4 : Math.max(Math.ceil(r.goal), 2);
       }
+      // 내 주자: 지켜보던 뜬공이 땅에 떨어지면 밀려나는(포스) 주자만 다음 베이스로
+      if (!cpuBat() && P.fly && !P.flyDrop && b.kind === 'batted' && b.bounced && !b.caughtFly) {
+        P.flyDrop = true;
+        for (const r of P.runners) if (!r.batter && r.ret == null && !Number.isInteger(r.goal))   // 아직 멈춰 지켜보던 주자
+          r.goal = r.forced ? Math.max(Math.ceil(r.goal - 1e-6), r.orig + 1) : Math.floor(r.pos + 1e-6);   // 안 밀리는 주자는 베이스로(더 가려면 A)
+      }
       // 야수
       P.chT -= dt;
       if (!b.held && P.chT <= 0) { pickChaser(false); P.chT = 0.3; }
@@ -625,8 +631,12 @@ function startKbo(el) {
       // 주자
       if (cpuBat()) cpuRun();
       else {
-        if (pressB) for (const r of P.runners) { if (r.ret != null && r.pos > r.ret) continue; r.goal = Math.min(4, (r.goal > r.pos ? r.goal : Math.floor(r.pos + 1e-6)) + 1); }
-        if (pressA) for (const r of P.runners) { if (r.batter && r.pos < 1) continue; r.goal = Math.max(r.ret != null ? r.ret : 0, r.goal > r.pos ? Math.floor(r.pos + 1e-6) : Math.ceil(r.pos - 1e-6) - (r.pos === r.goal ? 0 : 1)); if (r.goal < 1) r.goal = 1; }
+        // A 진루 · B 귀루 — 방향키를 누른 채면 그 주자만(▶1루 ▲2루 ◀3루 ▼타자 주자), 아니면 모든 주자
+        const pick = input.r ? 1 : input.u ? 2 : input.l ? 3 : input.d ? 0 : null;
+        const mine = r => pick == null || Math.floor(r.pos + 1e-6) === pick;
+        if ((pressA || pressB) && pick != null && !P.runners.some(mine)) flash(pick ? `${pick}루 주자가 없어요` : '타자 주자가 없어요', '#e2e8f0');
+        if (pressA) for (const r of P.runners) { if (!mine(r) || (r.ret != null && r.pos > r.ret)) continue; r.goal = Math.min(4, (r.goal > r.pos ? r.goal : Math.floor(r.pos + 1e-6)) + 1); }
+        if (pressB) for (const r of P.runners) { if (!mine(r) || (r.batter && r.pos < 1)) continue; r.goal = Math.max(r.ret != null ? r.ret : 0, r.goal > r.pos ? Math.floor(r.pos + 1e-6) : Math.ceil(r.pos - 1e-6) - (r.pos === r.goal ? 0 : 1)); if (r.goal < 1) r.goal = 1; }
       }
       fixGoals();
       stepRunners(dt);
@@ -862,7 +872,7 @@ function startKbo(el) {
   }
   function help() {
     if (!P) return '';
-    if (userBats()) return P.phase === 'play' ? '<b>B</b> 모든 주자 진루 · <b>A</b> 모든 주자 귀루'
+    if (userBats()) return P.phase === 'play' ? '<b>A</b> 진루 · <b>B</b> 귀루 (방향키 누른 채면 그 주자만: ▶1루 ▲2루 ◀3루 ▼타자)'
       : `방향키로 타석 위치 · <b>A</b> 스윙 · <b>B</b> 번트${P.bunt ? ' <b>(번트 자세 — B 한 번 더 누르면 풀기)</b>' : ''}`;
     if (P.phase === 'pre') return '◀▶ 투수판 위치 · <b>A</b> 투구 (▲ 느린 공 / ▼ 빠른 공) · 방향+<b>B</b> 견제 (▶1루 ▲2루 ◀3루)';
     if (P.phase === 'pitch') return '던진 공을 ◀▶ 로 휘게';
@@ -870,7 +880,7 @@ function startKbo(el) {
   }
   function labels() {
     if (!P) return ['A', 'B'];
-    if (userBats()) return P.phase === 'play' ? ['귀루', '진루'] : ['스윙', P.bunt ? '번트 풀기' : '번트'];
+    if (userBats()) return P.phase === 'play' ? ['진루', '귀루'] : ['스윙', P.bunt ? '번트 풀기' : '번트'];
     return P.phase === 'play' ? ['송구', '—'] : ['투구', '견제'];
   }
   let lastHud = '', lastWide = false;
@@ -944,7 +954,7 @@ function startKbo(el) {
       <div class="kb-help" id="kbHelp"></div>
       <div class="kb-ctl">
         <div class="kb-dpad"><button data-d="u" aria-label="위">▲</button><button data-d="l" aria-label="왼쪽">◀</button><button data-d="r" aria-label="오른쪽">▶</button><button data-d="d" aria-label="아래">▼</button></div>
-        <div class="kb-ab"><button id="kbB" class="kb-b">B<small>진루</small></button><button id="kbA" class="kb-a">A<small>스윙</small></button></div>
+        <div class="kb-ab"><button id="kbB" class="kb-b">B<small>번트</small></button><button id="kbA" class="kb-a">A<small>스윙</small></button></div>
       </div></div>`;
     cv = el.querySelector('.kb-canvas'); ctx = cv.getContext('2d'); lastWide = false;
     if (keyOff) { keyOff(); keyOff = null; }
@@ -960,7 +970,7 @@ function startKbo(el) {
       <div class="kbo-teamsel">${KBO_TEAMS.map((t, i) =>
         `<button data-i="${i}" style="--tc:${t.c1};--tc2:${t.c2}"><span class="kbo-cap"></span>${escapeHtml(t.name)}</button>`).join('')}</div>
       <div class="kbo-note">9회까지 · 경기장 전체를 보며 직접 치고, 던지고, 잡고, 달려요<br>
-        공격: 방향키 타석 위치 · A 스윙 · B 번트 · 친 뒤엔 B 진루 / A 귀루<br>수비: A 투구(▲느린 공 ▼빠른 공) · 방향+B 견제 · 야수 이동 · 방향+A 송구 · A만 = 투수에게</div>
+        공격: 방향키 타석 위치 · A 스윙 · B 번트 · 친 뒤엔 A 진루 / B 귀루(방향+버튼 = 그 주자만) · 뜬공이면 주자는 멈춰서 지켜봄<br>수비: A 투구(▲느린 공 ▼빠른 공) · 방향+B 견제 · 야수 이동 · 방향+A 송구 · A만 = 투수에게</div>
     </div>`;
     el.querySelectorAll('.kbo-teamsel button').forEach(b => b.onclick = () => {
       G.away = +b.dataset.i;
@@ -969,7 +979,7 @@ function startKbo(el) {
       renderShell(); newPitch(); P.wait += 0.8; flash('플레이볼!', '#fff'); run();
     });
   }
-  if (window.__kbTest) window.__kbT = { G, get P() { return P; }, newPitch, setKey:(k, v) => { input[k] = v; }, A:() => { pressA = true; }, B:() => { pressB = true; } };
+  if (window.__kbTest) window.__kbT = { G, get P() { return P; }, newPitch, contact, step, setKey:(k, v) => { input[k] = v; }, A:() => { pressA = true; }, B:() => { pressB = true; } };
   kbStop = () => { stop(); };
   selectScreen();
 }
