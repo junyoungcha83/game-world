@@ -390,9 +390,9 @@ function startKbo(el) {
         const dx = (input.r ? 1 : 0) - (input.l ? 1 : 0), dy = (input.u ? 1 : 0) - (input.d ? 1 : 0);
         if ((dx || dy) && !(q.runTo && P.playT < (P.runLock || 0))) { const n = Math.hypot(dx, dy); q.x += dx / n * sp * 1.05 * dt; q.y += dy / n * sp * 1.05 * dt; P.idle = 0; q.runTo = null; }
         else if (q.runTo && P.holder === q.i) moveTo(q, q.runTo[0], q.runTo[1], sp * 1.1, dt);     // A 로 '직접 밟기'를 골랐으면 베이스까지 자동으로
-        else {                                                      // 0.8초 동안 손을 안 대면 알아서 공 쪽으로(도움)
+        else {                                                      // 손을 떼고 있으면 알아서 공 쪽으로(내야·외야 모두 자동 추적, 방향키로 언제든 직접 조작)
           P.idle = (P.idle || 0) + dt;
-          if (P.idle > 0.8 && P.holder !== q.i && P.chasePt && P.playT > KB.REACT) moveTo(q, P.chasePt.x, P.chasePt.y, sp, dt);
+          if (P.idle > 0.12 && P.holder !== q.i && P.chasePt && P.playT > KB.REACT) moveTo(q, P.chasePt.x, P.chasePt.y, sp, dt);
         }
         continue;
       }
@@ -743,9 +743,9 @@ function startKbo(el) {
     if (glove != null) { c.fillStyle = '#8b5a2b'; c.beginPath(); c.arc(x - 6.5, glove, 3.6, 0, 7); c.fill(); }
     c.restore();
   }
-  // 스윙 각도(라디안, 0 = 홈플레이트 쪽): 뒤로 든 배트(-2.5) → 앞(공 맞는 순간 ≈0, SWING_HIT) → 반대편 팔로스루(+2.7)
+  // 스윙 각도(라디안, 0 = 홈플레이트 쪽): 포수 쪽(뒤)으로 든 배트(+2.5) → 홈플레이트 위(공 맞는 순간 ≈0, SWING_HIT) → 투수 쪽(앞) 팔로스루(-2.7)
   const SWING_END = 0.3;
-  const swingAng = (t) => { const u = Math.min(1, Math.max(0, t / SWING_END)); const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2; return -2.5 + e * 5.2; };
+  const swingAng = (t) => { const u = Math.min(1, Math.max(0, t / SWING_END)); const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2; return 2.5 - e * 5.2; };
   function batterFig(c, x, y, k, body, cap, sw) {
     person(c, x, y, k, body, cap, 0, null);
     c.save(); c.translate(x, y); c.scale(k, k); c.translate(3, -8);
@@ -754,7 +754,7 @@ function startKbo(el) {
       c.save(); c.globalAlpha = 0.28 * (1 - Math.max(0, sw - SWING_END) / 0.12);
       c.fillStyle = '#fff'; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 15.5, Math.min(a0, a1), Math.max(a0, a1)); c.closePath(); c.fill(); c.restore();
     }
-    const a = sw === 'bunt' ? 0.1 : sw < 0 ? -2.5 : swingAng(sw);               // 번트 = 배트를 눕혀 앞으로
+    const a = sw === 'bunt' ? 0.1 : sw < 0 ? 2.5 : swingAng(sw);               // 번트 = 배트를 눕혀 앞으로
     c.rotate(a);
     c.fillStyle = skin; c.beginPath(); c.arc(0, 0, 2, 0, 7); c.fill();
     c.fillStyle = '#a5713c'; rr(c, 1, -1.3, 14, 2.6, 1.3); c.fill();
@@ -866,14 +866,14 @@ function startKbo(el) {
       : `방향키로 타석 위치 · <b>A</b> 스윙 · <b>B</b> 번트${P.bunt ? ' <b>(번트 자세 — B 한 번 더 누르면 풀기)</b>' : ''}`;
     if (P.phase === 'pre') return '◀▶ 투수판 위치 · <b>A</b> 투구 (▲ 느린 공 / ▼ 빠른 공) · 방향+<b>B</b> 견제 (▶1루 ▲2루 ◀3루)';
     if (P.phase === 'pitch') return '던진 공을 ◀▶ 로 휘게';
-    return '노란 야수로 공을 잡고 · 방향+<b>A</b> 송구 (▶1루 ▲2루 ◀3루 ▼홈) · <b>A</b>만 누르면 투수에게 · 외야 공은 자동으로 쫓아가요';
+    return '노란 야수로 공을 잡고 · 방향+<b>A</b> 송구 (▶1루 ▲2루 ◀3루 ▼홈) · <b>A</b>만 누르면 투수에게 · 야수는 공 쪽으로 자동으로 가요(방향키로 직접 조작도 돼요)';
   }
   function labels() {
     if (!P) return ['A', 'B'];
     if (userBats()) return P.phase === 'play' ? ['귀루', '진루'] : ['스윙', P.bunt ? '번트 풀기' : '번트'];
     return P.phase === 'play' ? ['송구', '—'] : ['투구', '견제'];
   }
-  let lastHud = '';
+  let lastHud = '', lastWide = false;
   function hud() {
     const bd = el.querySelector('#kbBoard'), msg = el.querySelector('#kbMsg'), hp = el.querySelector('#kbHelp');
     if (bd) bd.innerHTML = sbHTML();
@@ -892,6 +892,7 @@ function startKbo(el) {
     if (G.over) return;
     camStep(dt);
     if ((P && P.phase) + G.half + (P && P.bunt) !== lastHud) hud();
+    if (cam.wide !== lastWide) { lastWide = cam.wide; const bd = el.querySelector('#kbBoard'); if (bd) bd.classList.toggle('hide', cam.wide); }   // 외야 타구: 전광판이 시야를 가리지 않게 숨김
     draw();
     raf = requestAnimationFrame(loop);
   }
@@ -945,7 +946,7 @@ function startKbo(el) {
         <div class="kb-dpad"><button data-d="u" aria-label="위">▲</button><button data-d="l" aria-label="왼쪽">◀</button><button data-d="r" aria-label="오른쪽">▶</button><button data-d="d" aria-label="아래">▼</button></div>
         <div class="kb-ab"><button id="kbB" class="kb-b">B<small>진루</small></button><button id="kbA" class="kb-a">A<small>스윙</small></button></div>
       </div></div>`;
-    cv = el.querySelector('.kb-canvas'); ctx = cv.getContext('2d');
+    cv = el.querySelector('.kb-canvas'); ctx = cv.getContext('2d'); lastWide = false;
     if (keyOff) { keyOff(); keyOff = null; }
     bindPad();
     hud();

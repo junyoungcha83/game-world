@@ -1045,9 +1045,10 @@ body[data-game="hwatu"] {
 
 /* ── 프로야구(필드 야구) — assets/kbo.js ── */
 .kb { gap:6px; }
-.kb-stage { position:relative; width:100%; margin:0 auto; max-width:min(100%, calc((100dvh - var(--header-h) - var(--tab-h) - 215px) * 1.09)); min-width:min(100%, 260px); }
+.kb-stage { position:relative; width:100%; margin:0 auto; max-width:min(100%, calc((100dvh - var(--header-h) - var(--tab-h) - 250px) * 1.09)); min-width:min(100%, 260px); }
 .kb-canvas { width:100%; aspect-ratio:360/330; display:block; border-radius:12px; touch-action:none; box-shadow:0 6px 18px rgba(0,0,0,.35); }
 /* 중계 화면식 작은 전광판 — 경기장 왼쪽 위에 겹쳐 둔다 */
+.kbsb { transition:opacity .25s; } .kbsb.hide { opacity:0; }
 .kbsb { position:absolute; left:6px; top:6px; font-size:clamp(9px, 2.5vw, 12px); color:#fff; background:#0e1a33; border:1px solid rgba(255,255,255,.18);
   border-radius:6px; overflow:hidden; box-shadow:0 2px 8px rgba(0,0,0,.45); pointer-events:none; line-height:1.15; }
 .sb-top { display:flex; align-items:center; gap:.45em; padding:.25em .5em; background:#f8fafc; color:#0f172a; font-weight:800; }
@@ -1072,8 +1073,8 @@ body[data-game="hwatu"] {
 .kb-msg:empty { display:none; }
 .kb-help { text-align:center; font-size:.78rem; color:var(--muted); min-height:1.2em; line-height:1.35; }
 .kb-ctl { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:0 4px; user-select:none; -webkit-user-select:none; touch-action:none; }
-.kb-dpad { display:grid; grid-template-columns:repeat(3, 46px); grid-template-rows:repeat(3, 46px); gap:2px; }
-.kb-dpad button { border:none; border-radius:10px; background:#1e293b; color:#e2e8f0; font-size:1rem; font-weight:800; touch-action:none; cursor:pointer; }
+.kb-dpad { display:grid; grid-template-columns:repeat(3, 58px); grid-template-rows:repeat(3, 58px); gap:3px; }
+.kb-dpad button { border:none; border-radius:10px; background:#1e293b; color:#e2e8f0; font-size:1.25rem; font-weight:800; touch-action:none; cursor:pointer; }
 .kb-dpad button.on, .kb-dpad button:active { background:#334155; transform:scale(.95); }
 .kb-dpad [data-d="u"] { grid-column:2; grid-row:1; }
 .kb-dpad [data-d="l"] { grid-column:1; grid-row:2; }
@@ -1085,4 +1086,4 @@ body[data-game="hwatu"] {
 .kb-ab button:active { transform:translateY(2px); box-shadow:0 2px 0 rgba(0,0,0,.35); }
 .kb-a { background:#dc2626; margin-top:-26px; }
 .kb-b { background:#2563eb; margin-top:26px; }
-@media (max-width:380px) { .kb-dpad { grid-template-columns:repeat(3, 40px); grid-template-rows:repeat(3, 40px); } .kb-ab button { width:60px; height:60px; } }
+@media (max-width:380px) { .kb-dpad { grid-template-columns:repeat(3, 52px); grid-template-rows:repeat(3, 52px); } .kb-ab button { width:60px; height:60px; } }
