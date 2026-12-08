@@ -75,6 +75,13 @@ function kbTeam(ti, saved) {
   return { ti, order, bench, pit:sp, bp:R0.bp.map(p => cp(p)), out:[], bat:0, pc:0, lim:85 + Math.random() * 20 };
 }
 const kbLineKey = ti => 'kbo_lineup_' + ti;
+// 경기 자동 저장 — 투구마다(새 투구가 시작될 때) 경기 상태를 이 기기에 저장해 두고, 나가거나 앱을 꺼도 다음에 이어서 한다.
+//   사용자(프로필)마다 따로. 경기가 끝나면 지운다. 기기 간 동기화는 하지 않는다.
+const kbResumeKey = () => 'kbo_resume_' + ((typeof getCurrentUser === 'function' && getCurrentUser() || {}).id || 'x');
+function kbLoadResume() {
+  try { const d = JSON.parse(localStorage.getItem(kbResumeKey()) || 'null'); return d && d.v === 1 && d.G && d.G.T ? d : null; } catch (_) { return null; }
+}
+const kbClearResume = () => { try { localStorage.removeItem(kbResumeKey()); } catch (_) {} };
 function kbLoadLine(ti) { try { return JSON.parse(localStorage.getItem(kbLineKey(ti)) || 'null'); } catch (_) { return null; } }
 
 const kbFence = th => 400 - 75*Math.min(1, Math.abs(th)/(Math.PI/4));   // 가운데 400ft · 양 끝 325ft
@@ -117,6 +124,19 @@ function startKbo(el) {
   const nextBat = () => { bT().bat = (bT().bat + 1) % 9; };
   const myT = () => G.T[0];                                   // 내 팀 = 원정(선공)
   const batSide = () => kbSide(curBat(), fT().pit);
+  // 지금 상태 저장 — 베이스의 주자는 선수 객체라 id 로 바꿔 저장하고, 불러올 때 공격 팀 명단에서 다시 찾는다
+  function saveGame() {
+    if (AUTO || !G.T || G.over) return;
+    const bases = G.bases.map(b => b && b.id != null ? { id:b.id } : b);
+    const { T, ...rest } = G;
+    try { localStorage.setItem(kbResumeKey(), JSON.stringify({ v:1, at:Date.now(), G:{ ...rest, bases, T } })); } catch (_) {}
+  }
+  function loadGame(d) {
+    const g = JSON.parse(JSON.stringify(d.G));
+    const t = g.T[g.half], all = [...t.order, ...t.out, ...t.bench];
+    g.bases = g.bases.map(b => b && b.id != null ? (all.find(p => p.id === b.id) || true) : b);
+    Object.assign(G, g, { over:false });
+  }
   const runSp = r => KB.RUN * (0.9 + 0.2 * kbAb(r && r.pl).spd / 100);   // 주력 0~100 → 기본 속도의 0.9~1.1배
   // 교체: 나간 선수 자리(타순·수비 위치·베이스)에 들어온 선수. 나간 선수는 다시 못 나온다
   function subIn(t, oldP, newP) {
@@ -163,6 +183,7 @@ function startKbo(el) {
     // 수비 시프트 없이 기본 위치에서 살짝 흔들어 매번 같은 그림이 되지 않게
     for (const q of P.f) if (q.i >= 2) { q.x += R(-4, 4); q.y += R(-4, 4); q.tx = q.x; q.ty = q.y; }
     if (cpuField()) cpuBullpen();
+    saveGame();                                                    // 투구마다 자동 저장(투수 교체까지 반영한 뒤)
     if (cpuField()) P.px = R(-3.5, 3.5);
     P.f[0].x = P.px; P.f[0].y = KB.MOUND - 2;
     if (cpuBat()) {                                                // 컴퓨터 주자는 투구 전에 리드(견제로 잡을 수 있게)
@@ -605,7 +626,7 @@ function startKbo(el) {
     newPitch(); P.wait += 1.2; flash(`${G.inning}회 ${G.half === 0 ? '초' : '말'}`, '#fff');
   }
   function gameOver() {
-    G.over = true; stop();
+    G.over = true; stop(); if (!AUTO) kbClearResume();
     const res = G.rA > G.rH ? 'win' : (G.rA < G.rH ? 'loss' : 'draw');
     if (!AUTO && typeof recordStat === 'function') recordStat('kbo2', { result:res, best:G.rA });
     if (AUTO) { window.__kbDone = { rA:G.rA, rH:G.rH, inning:G.inning, st:G.st, log:window.__kbLog }; window.__kbLog = []; }
@@ -1032,7 +1053,7 @@ function startKbo(el) {
           : row({ ...p, pos:p.home }, ` · 타율 ${kbAvg(p)} · ${p.rec ? p.rec.hr : 0}홈런 · ${kbAbTxt(p)}`)}</button>`).join('')}</div>
         <div class="kbo-quit-btns"><button id="sbBack">뒤로</button></div></div>`;
       ov.querySelector('#sbBack').onclick = menu;
-      ov.querySelectorAll('.kbo-sublist button').forEach(b => b.onclick = () => { it.apply(it.list[+b.dataset.i]); flash('선수 교체', '#93c5fd'); close(); });
+      ov.querySelectorAll('.kbo-sublist button').forEach(b => b.onclick = () => { it.apply(it.list[+b.dataset.i]); saveGame(); flash('선수 교체', '#93c5fd'); close(); });
     }
     menu();
   }
@@ -1041,7 +1062,7 @@ function startKbo(el) {
   function showQuit() {
     if (el.querySelector('.kbo-quit')) return;
     const ov = document.createElement('div'); ov.className = 'kbo-quit';
-    ov.innerHTML = `<div class="kbo-quit-box"><p>게임을 종료하시겠습니까?</p>
+    ov.innerHTML = `<div class="kbo-quit-box"><p>게임을 종료하시겠습니까?</p><p class="kbo-subnote">지금까지 경기는 자동 저장돼요 — 다음에 '이어하기'로 계속할 수 있어요</p>
       <div class="kbo-quit-btns"><button id="qYes" class="prime">네</button><button id="qNo">아니오</button></div></div>`;
     el.appendChild(ov);
     const paused = alive; stop();
@@ -1161,24 +1182,45 @@ function startKbo(el) {
     if (gb()) gb().onclick = selectScreen;
     draw();
   }
+  function resumeCard() {
+    const d = !AUTO && kbLoadResume();
+    if (!d) return '';
+    const g = d.G, A = KBO_TEAMS[g.away], H = KBO_TEAMS[g.home];
+    if (!A || !H) return '';
+    const when = new Date(d.at), ago = `${when.getMonth() + 1}/${when.getDate()} ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`;
+    return `<div class="kbo-resume"><button id="kbResume" class="prime">▶ 이어하기<small>${escapeHtml(A.short)} ${g.rA} : ${g.rH} ${escapeHtml(H.short)} · ${g.inning}회${g.half === 0 ? '초' : '말'} ${g.outs}아웃 · ${ago} 저장</small></button>
+      <button id="kbResumeDel" aria-label="저장된 경기 지우기">✕</button></div>
+      <div class="kbo-resume-note">새 팀을 고르면 저장된 경기는 새 경기로 바뀌어요</div>`;
+  }
+  function resumeGame() {
+    const d = kbLoadResume(); if (!d) return selectScreen();
+    try { loadGame(d); } catch (_) { kbClearResume(); return selectScreen(); }
+    if (window.__kbTest) window.__kbG = G;
+    G.msg = `이어서 — ${G.inning}회 ${G.half === 0 ? '초' : '말'} ${G.outs}아웃`;
+    renderShell(); newPitch(); P.wait += 0.8; flash('이어서 플레이볼!', '#fff'); run();
+  }
   function selectScreen() {
     stop();
     if (gb()) gb().onclick = () => showView('hub');
     Object.assign(G, { away:0, home:1, inning:1, half:0, outs:0, b:0, s:0, bases:[false, false, false], rA:0, rH:0, pc:[0, 0], over:false, msg:'', T:null, st:{ h:0, hr:0, xb:0, k:0, bb:0, pitches:0, contact:0, foul:0 } });
     el.innerHTML = `<div class="mg kbo kbo-select">
       <div class="kbo-banner"><div class="kbo-msg">응원할 팀을 골라요 (선공·원정)</div></div>
+      ${resumeCard()}
       <div class="kbo-teamsel">${KBO_TEAMS.map((t, i) =>
         `<button data-i="${i}" style="--tc:${t.c1};--tc2:${t.c2}"><span class="kbo-cap"></span>${escapeHtml(t.name)}</button>`).join('')}</div>
       <div class="kbo-note">9회까지 · 경기장 전체를 보며 직접 치고, 던지고, 잡고, 달려요<br>
         공격: 방향키 타석 위치 · A 스윙 · B 번트 · 친 뒤엔 A 진루 / B 귀루(방향+버튼 = 그 주자만) · 뜬공이면 주자는 멈춰서 지켜봄<br>수비: A 투구(▲느린 공 ▼빠른 공) · 방향+B 견제 · 야수 이동 · 방향+A 송구 · A만 = 투수에게</div>
     </div>`;
+    const rs = el.querySelector('#kbResume'), rx = el.querySelector('#kbResumeDel');
+    if (rs) rs.onclick = resumeGame;
+    if (rx) rx.onclick = () => { if (confirm('저장된 경기를 지울까요?')) { kbClearResume(); selectScreen(); } };
     el.querySelectorAll('.kbo-teamsel button').forEach(b => b.onclick = () => {
       G.away = +b.dataset.i;
       do { G.home = Math.floor(Math.random() * KBO_TEAMS.length); } while (G.home === G.away);
       if (AUTO || typeof KBO_ROSTER === 'undefined') startGame(null); else lineupScreen();
     });
   }
-  if (window.__kbTest) window.__kbT = { G, get P() { return P; }, newPitch, contact, step, setKey:(k, v) => { input[k] = v; }, A:() => { pressA = true; }, B:() => { pressB = true; } };
+  if (window.__kbTest) window.__kbT = { G, get P() { return P; }, newPitch, resumeGame, selectScreen, contact, step, setKey:(k, v) => { input[k] = v; }, A:() => { pressA = true; }, B:() => { pressB = true; } };
   kbStop = () => { stop(); };
   selectScreen();
 }
