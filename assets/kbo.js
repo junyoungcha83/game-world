@@ -841,6 +841,7 @@ function startKbo(el) {
   //   kind: 'field' 글러브 든 야수 · 'stand' 서 있는 주자 · 'run' 달리기 · 'bat' 타자 · 'pitch' 투수(o.p 0~1: 0~0.35 세트, 0.65~1 던짐) · 'catch' 포수 · 'ump' 심판
   //   col = chKit(팀, 홈팀?) — 원정은 팀색 유니폼, 홈은 흰 유니폼 + 팀색 모자. 좌표 단위는 예전 사람 그림과 같다(발 y=+4.4, 머리 꼭대기 ≈ -21)
   const CH_OL = '#18202e';
+  const CH_SIZE = 0.85;                                                        // 선수 그림 전체 크기(1 = 시안 B 그대로, v162 에서 조금 줄임)
   const CHB = { hr:6.2, hy:-14.4, tw:9, tTop:-8.6, tBot:-0.6, hipY:-1.2, foot:4.4, olw:1.1, lw:2.8, aw:2.3, gr:3.6, fs:1.1, bat:13 };
   const chShade = (hex, f) => { const n = parseInt(hex.slice(1), 16); const m = v => Math.max(0, Math.min(255, Math.round(v * f))); return `rgb(${m(n >> 16)},${m((n >> 8) & 255)},${m(n & 255)})`; };
   const chKit = (T, home) => { const lightOn = T.c2 === '#111111' ? '#ffffff' : T.c2;
@@ -887,7 +888,7 @@ function startKbo(el) {
   }
   function chFig(c, kind, x, y, k, col, o) {
     o = o || {};
-    c.save(); c.translate(x, y); c.scale(k * (o.side || 1), k); c.lineCap = 'round'; c.lineJoin = 'round';
+    c.save(); c.translate(x, y); c.scale(k * CH_SIZE * (o.side || 1), k * CH_SIZE); c.lineCap = 'round'; c.lineJoin = 'round';
     const T = CHB.tTop, B = CHB.tBot, hipY = CHB.hipY, F = CHB.foot, sh = [CHB.tw * 0.36, T + 1.6];
     if (kind === 'catch') {                                                                  // 포수: 쪼그려 앉아 미트를 내민다
       shadow(c, 0, F, 8);
@@ -973,7 +974,7 @@ function startKbo(el) {
           chFig(c, 'pitch', x, y, k, fK, { p });
         } else chFig(c, moving ? 'run' : 'field', x, y, k, fK, { run:t * 3, glove:true, hold });
         if (P.ctrl === q.i && !cpuField() && P.phase === 'play') {          // 내가 조작하는 야수 표시
-          c.fillStyle = '#fde047'; c.beginPath(); c.moveTo(x, y - 24 * k); c.lineTo(x - 4.5, y - 31 * k); c.lineTo(x + 4.5, y - 31 * k); c.closePath(); c.fill();
+          c.fillStyle = '#fde047'; c.beginPath(); c.moveTo(x, y - 21 * k); c.lineTo(x - 4.5, y - 28 * k); c.lineTo(x + 4.5, y - 28 * k); c.closePath(); c.fill();
         }
       } });
     }
