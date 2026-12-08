@@ -36,6 +36,31 @@ const KB = {
 };
 // 야수 9명 기본 위치: 투수·포수·1루·2루·3루·유격·좌익·중견·우익
 const KB_POS = [[0,58],[0,-5],[64,80],[30,120],[-64,80],[-30,120],[-138,240],[0,285],[138,240]];
+// ═════════ 선수 명단(assets/kbo-roster.js 의 KBO_ROSTER — KBO_TEAMS 와 같은 순서) ═════════
+const KB_PN = { 1:'투수', 2:'포수', 3:'1루수', 4:'2루수', 5:'3루수', 6:'유격수', 7:'좌익수', 8:'중견수', 9:'우익수', DH:'지명타자' };
+const KB_PS = { 1:'투', 2:'포', 3:'1루', 4:'2루', 5:'3루', 6:'유', 7:'좌', 8:'중', 9:'우', DH:'지' };
+const kbNm = p => (p && p.n) || '주자';
+const kbAvg = p => p && p.rec && p.rec.pa ? p.rec.avg.toFixed(3).replace(/^0/, '') : '-';
+// 팀 하나의 경기용 명단: 저장해 둔 내 라인업(order·pos·sp)이 있으면 그대로
+function kbTeam(ti, saved) {
+  const R0 = (typeof KBO_ROSTER !== 'undefined' && KBO_ROSTER[ti]) || { lineup:[], sp:[], bp:[], bench:[] };
+  const cp = (p, pos) => ({ ...p, pos: pos != null ? pos : p.pos, home:p.pos, g:{ ab:0, h:0, hr:0, bb:0, k:0 } });
+  const pool = [...R0.lineup, ...R0.bench];
+  let order = R0.lineup.map(p => cp(p)), bench = R0.bench.map(p => cp(p));
+  if (saved && saved.order && saved.order.length === 9) {
+    const ps = saved.order.map(id => pool.find(p => p.id === id));
+    if (ps.every(Boolean) && new Set(saved.order).size === 9) {
+      order = ps.map(p => cp(p, saved.pos && saved.pos[p.id] != null ? saved.pos[p.id] : p.pos));
+      bench = pool.filter(p => !saved.order.includes(p.id)).map(p => cp(p));
+    }
+  }
+  const spi = Math.max(0, R0.sp.findIndex(p => saved && p.id === saved.sp));
+  const sp = R0.sp.length ? cp(R0.sp[saved && saved.sp != null ? spi : Math.floor(Math.random() * R0.sp.length)]) : null;
+  return { ti, order, bench, pit:sp, bp:R0.bp.map(p => cp(p)), out:[], bat:0, pc:0, lim:85 + Math.random() * 20 };
+}
+const kbLineKey = ti => 'kbo_lineup_' + ti;
+function kbLoadLine(ti) { try { return JSON.parse(localStorage.getItem(kbLineKey(ti)) || 'null'); } catch (_) { return null; } }
+
 const kbFence = th => 400 - 75*Math.min(1, Math.abs(th)/(Math.PI/4));   // 가운데 400ft · 양 끝 325ft
 const kbBaseXY = b => KB.BASE[((b % 4) + 4) % 4];
 const kbFair = (x, y) => y >= 0 && Math.abs(Math.atan2(x, y)) <= Math.PI/4 + 0.005;
@@ -70,6 +95,33 @@ function startKbo(el) {
   const batTeam = () => KBO_TEAMS[G.half === 0 ? G.away : G.home];
   const fldTeam = () => KBO_TEAMS[G.half === 0 ? G.home : G.away];
   const scoreRun = n => { if (G.half === 0) G.rA += n; else G.rH += n; };
+  // 명단: G.T[0] 원정 · G.T[1] 홈. 공격 팀 = G.T[G.half]
+  const bT = () => G.T[G.half], fT = () => G.T[1 - G.half];
+  const curBat = () => bT().order[bT().bat % 9];
+  const nextBat = () => { bT().bat = (bT().bat + 1) % 9; };
+  const myT = () => G.T[0];                                   // 내 팀 = 원정(선공)
+  // 교체: 나간 선수 자리(타순·수비 위치·베이스)에 들어온 선수. 나간 선수는 다시 못 나온다
+  function subIn(t, oldP, newP) {
+    const i = t.order.indexOf(oldP);
+    if (i >= 0) { newP.pos = oldP.pos; t.order[i] = newP; }
+    t.bench = t.bench.filter(x => x !== newP); t.out.push(oldP);
+    G.bases = G.bases.map(b => b === oldP ? newP : b);
+    if (P) for (const r of P.runners) if (r.pl === oldP) r.pl = newP;
+  }
+  function changePitcher(t, np) {
+    t.out.push(t.pit); t.pit = np; t.pc = 0; t.bp = t.bp.filter(x => x !== np);
+  }
+  // 컴퓨터 팀 투수 교체: 새 타자가 나올 때만. 선발은 85~105구, 구원은 20~30구(마무리는 끝까지)
+  function cpuBullpen() {
+    const t = fT();
+    if (!t.pit || !t.bp.length || G.b || G.s) return;
+    const sp = t.pit.role === 'SP';
+    if (sp ? t.pc < t.lim : t.pc < 20 + (t.pit.id % 10)) return;
+    const np = t.bp.length > 1 && G.inning < 9 ? t.bp[0] : t.bp[t.bp.length - 1];
+    if (!sp && np.role === 'CL' && G.inning < 8) return;      // 마무리는 8회 이후에만
+    changePitcher(t, np);
+    G.msg = `${KBO_TEAMS[t.ti].short} 투수 교체 — ${np.n}`; flash('투수 교체', '#93c5fd');
+  }
   const R = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const randn = () => { let u = 0; for (let i = 0; i < 6; i++) u += Math.random(); return (u - 3) / 1.0; };
@@ -85,13 +137,14 @@ function startKbo(el) {
   function newPitch() {
     const f = KB_POS.map(([x, y], i) => ({ i, x, y, hx:x, hy:y, tx:x, ty:y, pose:0 }));
     const runners = [];
-    for (let i = 2; i >= 0; i--) if (G.bases[i]) runners.push({ pos:i+1, goal:i+1, last:i+1, orig:i+1, forced:false, ret:null, batter:false, id:i+1 });
+    for (let i = 2; i >= 0; i--) if (G.bases[i]) runners.push({ pos:i+1, goal:i+1, last:i+1, orig:i+1, forced:false, ret:null, batter:false, id:i+1, pl:G.bases[i] });
     P = { phase:'pre', t:0, wait:R(1.0, 1.9), f, runners, ball:null, holder:null, ctrl:null, chaser:null,
           chT:0, holdT:0, endT:0, batter:{ x:-3.4, y:0, swing:-1 }, px:0, pitchSpd:0, cross:null,
           swung:false, cpuSwing:false, cpuSwingY:0, outsPlay:0, runsPlay:0, forceThird:false,
           flash:null, deadT:0, result:null, hitBase:0, playT:0, fly:false, ev:[] };
     // 수비 시프트 없이 기본 위치에서 살짝 흔들어 매번 같은 그림이 되지 않게
     for (const q of P.f) if (q.i >= 2) { q.x += R(-4, 4); q.y += R(-4, 4); q.tx = q.x; q.ty = q.y; }
+    if (cpuField()) cpuBullpen();
     if (cpuField()) P.px = R(-3.5, 3.5);
     P.f[0].x = P.px; P.f[0].y = KB.MOUND - 2;
     if (cpuBat()) {                                                // 컴퓨터 주자는 투구 전에 리드(견제로 잡을 수 있게)
@@ -106,7 +159,7 @@ function startKbo(el) {
     const z0 = 5.2, T = 56 / spd;
     const vx = (tx - P.px - 0.5 * ax * T * T) / T;
     P.ball = { x:P.px, y:56, z:z0, vx, vy:-spd, vz:(2.6 - z0) / T, ax, kind:'pitch', held:false };   // 무릎~가슴 높이로
-    P.pitchSpd = spd; P.phase = 'pitch'; P.t = 0; G.st.pitches++; G.pc[G.half]++;   // 투구 수(수비 팀 투수)
+    P.pitchSpd = spd; P.phase = 'pitch'; P.t = 0; G.st.pitches++; fT().pc++;   // 투구 수(지금 수비 팀 투수)
     if (cpuBat()) {                                   // 컴퓨터 타자: 직구 궤적만 보고 판단한다(변화구에 속는다)
       const pred = P.px + vx * T;
       const strikeLike = Math.abs(pred) <= KB.PLATE + 0.25;
@@ -148,7 +201,7 @@ function startKbo(el) {
     // 주자: 타자 주자는 1루로. 밀려나는(포스) 주자 표시
     const occ = [false, false, false, false];
     for (const r of P.runners) occ[r.orig] = true;
-    const br = { pos:0, goal:1, last:0, orig:0, forced:true, ret:null, batter:true, id:0 };
+    const br = { pos:0, goal:1, last:0, orig:0, forced:true, ret:null, batter:true, id:0, pl:curBat() };
     P.runners.push(br);
     for (const r of P.runners) if (!r.batter) {
       if (Number.isInteger(r.pos)) r.pos += KB.LEAD;            // 리드하고 있던 만큼 앞에서 출발(투구 전에 이미 리드했으면 그대로)
@@ -476,40 +529,43 @@ function startKbo(el) {
   function endPitch(res) {
     if (P.phase === 'dead') return;
     P.phase = 'dead'; P.deadT = 0; P.result = res;
-    if (res === 'ball') { G.b++; if (G.b >= 4) { walk(); G.st.bb++; G.msg = '볼넷! 출루'; flash('볼넷', '#86efac'); } else { G.msg = '볼'; flash('볼', '#86efac'); } }
-    else if (res === 'strike') { G.s++; if (G.s >= 3) { G.outs++; G.st.k++; G.msg = '삼진 아웃! ⚾'; flash('삼진!', '#fca5a5'); kbSnd('out'); resetCount(); } else { G.msg = P.swung ? '헛스윙 스트라이크' : '스트라이크'; flash('스트라이크', '#fde047'); } }
-    else if (res === 'foul' && P.bunted && G.s >= 2) { G.outs++; G.st.k++; G.msg = '스리번트 파울 — 삼진 아웃!'; flash('삼진!', '#fca5a5'); kbSnd('out'); resetCount(); }
+    const bp = curBat(), nm = kbNm(bp);
+    const kOut = m => { G.outs++; G.st.k++; if (bp) { bp.g.ab++; bp.g.k++; } G.msg = `${nm} ${m}`; flash('삼진!', '#fca5a5'); kbSnd('out'); resetCount(); nextBat(); };
+    if (res === 'ball') { G.b++; if (G.b >= 4) { walk(); G.st.bb++; if (bp) bp.g.bb++; G.msg = `${nm} 볼넷! 출루`; flash('볼넷', '#86efac'); nextBat(); } else { G.msg = '볼'; flash('볼', '#86efac'); } }
+    else if (res === 'strike') { G.s++; if (G.s >= 3) kOut('삼진 아웃! ⚾'); else { G.msg = P.swung ? '헛스윙 스트라이크' : '스트라이크'; flash('스트라이크', '#fde047'); } }
+    else if (res === 'foul' && P.bunted && G.s >= 2) kOut('스리번트 파울 — 삼진 아웃!');
     else if (res === 'foul') { G.st.foul++; if (G.s < 2) G.s++; G.msg = '파울'; flash('파울', '#e2e8f0'); kbSnd('foul'); }
     hud();
   }
   function walk() {
-    let r = 0;
-    if (G.bases[0] && G.bases[1] && G.bases[2]) r++;
-    if (G.bases[0] && G.bases[1]) G.bases[2] = true;
-    if (G.bases[0]) G.bases[1] = true;
-    G.bases[0] = true; scoreRun(r); resetCount();
+    const B = G.bases; let r = 0;                                // 밀려나는 주자만 한 베이스씩(누가 어디 있는지 그대로 옮긴다)
+    if (B[0]) { if (B[1]) { if (B[2]) r++; B[2] = B[1]; } B[1] = B[0]; }
+    B[0] = curBat() || true; scoreRun(r); resetCount();
   }
   const resetCount = () => { G.b = 0; G.s = 0; };
   function endPlay(hr) {
     if (P.phase === 'dead') return;
+    const bp = curBat(), g = bp ? bp.g : { ab:0, h:0, hr:0 };
+    g.ab++;
     if (hr) {                                                     // 홈런: 모든 주자와 타자 득점
-      const n = P.runners.length; scoreRun(n); P.runsPlay += n; P.runners = []; G.st.h++; G.st.hr++;
+      const n = P.runners.length; scoreRun(n); P.runsPlay += n; P.runners = []; G.st.h++; G.st.hr++; g.h++; g.hr++;
       G.msg = n >= 4 ? '만루 홈런!!! 💥' : `홈런!! 💥 ${n}점`; flash('홈런!!', '#fde047'); kbSnd('hr');
     } else {
       if (P.forceThird && P.runsPlay) { scoreRun(-P.runsPlay); P.runsPlay = 0; }   // 3번째 아웃이 포스 아웃이면 그 플레이 득점 무효
       const br = P.runners.find(r => r.batter);
       const outs = P.outsPlay;
       if (br && outs) G.msg = '야수 선택 — 타자 출루';
-      else if (br) { const b = Math.min(3, Math.round(br.pos)); G.msg = ['', '안타! 🙌', '2루타! 🙌', '3루타! 🙌'][b] || '출루'; G.st.h++; if (b >= 2) G.st.xb++; }
+      else if (br) { const b = Math.min(3, Math.round(br.pos)); G.msg = ['', '안타! 🙌', '2루타! 🙌', '3루타! 🙌'][b] || '출루'; G.st.h++; g.h++; if (b >= 2) G.st.xb++; }
       else G.msg = outs >= 2 ? '병살! 😱'
         : P.batterOut === 'fly' ? (P.launch >= 14 ? '뜬공 아웃 🧤' : '직선타 아웃 🧤')
         : P.batterOut === 'tag' ? '태그 아웃 🧤'
         : P.launch < 14 ? '땅볼 아웃 🧤' : '베이스에서 아웃 🧤';
       if (P.runsPlay > 0) G.msg += ` ${P.runsPlay}점`;
     }
+    G.msg = `${kbNm(bp)} ${G.msg}`;
     G.bases = [false, false, false];
-    for (const r of P.runners) { const b = Math.round(r.goal === r.pos ? r.pos : r.last); if (b >= 1 && b <= 3) G.bases[b - 1] = true; }
-    resetCount();
+    for (const r of P.runners) { const b = Math.round(r.goal === r.pos ? r.pos : r.last); if (b >= 1 && b <= 3) G.bases[b - 1] = r.pl || true; }
+    resetCount(); nextBat();
     P.phase = 'dead'; P.deadT = 0; P.result = 'play';
     G.st.playT = (G.st.playT || 0) + P.playT; G.st.plays = (G.st.plays || 0) + 1;
     if (AUTO && P.log) { P.log.r = hr ? 'HR' : G.msg; (window.__kbLog = window.__kbLog || []).push(P.log); }
@@ -866,13 +922,16 @@ function startKbo(el) {
     const A = KBO_TEAMS[G.away], H = KBO_TEAMS[G.home], F = fldTeam();
     const row = (t, r, bat) => `<div class="sb-tr${bat ? ' bat' : ''}" style="--c1:${t.c1};--c2:${t.c2}"><i class="sb-lg">${escapeHtml(t.short.slice(0, 1))}</i><b>${escapeHtml(t.short)}</b><span class="sb-r">${r}</span></div>`;
     const base = (on, x, y) => `<rect x="${x}" y="${y}" width="13" height="13" transform="rotate(45 ${x + 6.5} ${y + 6.5})" class="${on ? 'on' : ''}"/>`;
-    return `<div class="sb-top"><b class="sb-p">P</b><span class="sb-pn">${escapeHtml(F.short)} 투수</span><span class="sb-pc">⚾ ${G.pc[G.half]}</span></div>
+    const ft = fT(), bt = bT(), cb = curBat();
+    const pn = ft.pit ? `${escapeHtml(F.short)} ${escapeHtml(ft.pit.n)}` : `${escapeHtml(F.short)} 투수`;
+    const bl = cb ? `<div class="sb-bat"><b>${bt.bat % 9 + 1}</b><span>${escapeHtml(cb.n)}</span><i>${KB_PS[cb.pos] || ''}</i><em>${cb.g.ab}타수 ${cb.g.h}안타</em></div>` : '';
+    return `<div class="sb-top"><b class="sb-p">P</b><span class="sb-pn">${pn}</span><span class="sb-pc">⚾ ${ft.pc}</span></div>
       <div class="sb-main">
         <div class="sb-teams">${row(A, G.rA, G.half === 0)}${row(H, G.rH, G.half === 1)}</div>
         <div class="sb-inn"><span class="${G.half === 0 ? 'on' : ''}">▲</span><b>${G.inning}</b><span class="${G.half === 1 ? 'on' : ''}">▼</span><em>${G.b}-${G.s}</em></div>
         <div class="sb-bs"><svg viewBox="0 0 46 34">${base(G.bases[1], 16.5, 1)}${base(G.bases[2], 4, 13)}${base(G.bases[0], 29, 13)}</svg>
           <div class="sb-outs"><i class="${G.outs >= 1 ? 'on' : ''}"></i><i class="${G.outs >= 2 ? 'on' : ''}"></i></div></div>
-      </div>`;
+      </div>${bl}`;
   }
   function help() {
     if (!P) return '';
@@ -895,6 +954,7 @@ function startKbo(el) {
     if (hp) hp.innerHTML = help();
     const [la, lb] = labels(); const A = el.querySelector('#kbA small'), B = el.querySelector('#kbB small');
     if (A) A.textContent = la; if (B) B.textContent = lb;
+    const sb = el.querySelector('#kbSub'); if (sb) sb.hidden = !canSub();
     lastHud = (P && P.phase) + G.half + (P && P.bunt);
   }
 
@@ -911,6 +971,47 @@ function startKbo(el) {
     raf = requestAnimationFrame(loop);
   }
   function stop() { alive = false; if (raf) cancelAnimationFrame(raf); raf = null; if (keyOff) { keyOff(); keyOff = null; } }
+
+  // ═════════ 경기 중 교체(투구 전에만) ═════════
+  const canSub = () => !AUTO && !G.over && P && P.phase === 'pre' && G.T;
+  function showSub() {
+    if (!canSub() || el.querySelector('.kbo-quit')) return;
+    const paused = alive; stop();
+    const t = myT(), bat = userBats();
+    const ov = document.createElement('div'); ov.className = 'kbo-quit kbo-subov'; el.appendChild(ov);
+    const close = () => { ov.remove(); hud(); if (paused) run(); };
+    const row = (p, extra) => `<b>${escapeHtml(p.n)}</b><small>${KB_PN[p.pos] || ''}${extra || ''}</small>`;
+    // 1단계: 무엇을 바꿀지
+    function menu() {
+      const items = [];
+      if (bat) {
+        const cb = curBat();
+        if (cb) items.push({ k:'ph', label:`대타 — ${t.bat % 9 + 1}번 ${cb.n} 대신`, list:t.bench, apply:np => { subIn(t, cb, np); G.msg = `대타 ${np.n} (${cb.n} 대신)`; } });
+        G.bases.forEach((b, i) => { if (b && b.n) items.push({ k:'pr' + i, label:`대주자 — ${i + 1}루 ${b.n} 대신`, list:t.bench, apply:np => { subIn(t, b, np); G.msg = `대주자 ${np.n} (${i + 1}루)`; } }); });
+      } else {
+        items.push({ k:'p', label:`투수 교체 — ${t.pit ? t.pit.n : ''} (⚾${t.pc})`, list:t.bp, pitcher:true,
+          apply:np => { changePitcher(t, np); G.msg = `투수 교체 — ${np.n}`; } });
+        for (const p of t.order) if (p.pos !== 'DH') items.push({ k:'d' + p.id, label:`수비 교체 — ${KB_PN[p.pos]} ${p.n} 대신`, list:t.bench, apply:np => { subIn(t, p, np); G.msg = `수비 교체 ${KB_PN[np.pos]} ${np.n}`; } });
+      }
+      ov.innerHTML = `<div class="kbo-quit-box kbo-subbox"><p>선수 교체</p>
+        <div class="kbo-sublist">${items.map((it, i) => `<button data-i="${i}" ${it.list.length ? '' : 'disabled'}>${escapeHtml(it.label)}${it.list.length ? '' : ' <small>(남은 선수 없음)</small>'}</button>`).join('')}</div>
+        <p class="kbo-subnote">한 번 빠진 선수는 다시 못 나와요 · 남은 후보 야수 ${t.bench.length}명 · 구원 ${t.bp.length}명</p>
+        <div class="kbo-quit-btns"><button id="sbClose">닫기</button></div></div>`;
+      ov.querySelector('#sbClose').onclick = close;
+      ov.querySelectorAll('.kbo-sublist button').forEach(b => b.onclick = () => pick(items[+b.dataset.i]));
+    }
+    // 2단계: 누구를 넣을지
+    function pick(it) {
+      ov.innerHTML = `<div class="kbo-quit-box kbo-subbox"><p>${escapeHtml(it.label)}</p>
+        <div class="kbo-sublist">${it.list.map((p, i) => `<button data-i="${i}">${it.pitcher
+          ? row(p, ` · ${p.role === 'CL' ? '마무리' : '구원'} · 평균자책 ${p.rec ? p.rec.era.toFixed(2) : '-'}`)
+          : row({ ...p, pos:p.home }, ` · 타율 ${kbAvg(p)} · ${p.rec ? p.rec.hr : 0}홈런`)}</button>`).join('')}</div>
+        <div class="kbo-quit-btns"><button id="sbBack">뒤로</button></div></div>`;
+      ov.querySelector('#sbBack').onclick = menu;
+      ov.querySelectorAll('.kbo-sublist button').forEach(b => b.onclick = () => { it.apply(it.list[+b.dataset.i]); flash('선수 교체', '#93c5fd'); close(); });
+    }
+    menu();
+  }
 
   const gb = () => document.getElementById('gameBack');
   function showQuit() {
@@ -948,27 +1049,98 @@ function startKbo(el) {
       el.innerHTML = `<div class="mg kbo">${scoreboard()}
         <div class="kbo-final">${G.rA > G.rH ? '🎉 승리!' : G.rA < G.rH ? '😢 패배' : '🤝 무승부'}<br>
           ${escapeHtml(KBO_TEAMS[G.away].name)} ${G.rA} : ${G.rH} ${escapeHtml(KBO_TEAMS[G.home].name)}</div>
+        ${boxScore()}
         <button class="kbo-again" id="kboAgain">다시하기</button></div>`;
       el.querySelector('#kboAgain').onclick = selectScreen;
       return;
     }
     el.innerHTML = `<div class="mg kbo kb">
       <div class="kb-stage"><canvas class="kb-canvas" width="${CW * 2}" height="${CH * 2}"></canvas>
-        <div class="kbsb" id="kbBoard"></div><div class="kb-msg" id="kbMsg"></div></div>
+        <div class="kbsb" id="kbBoard"></div><div class="kb-msg" id="kbMsg"></div>
+        <button class="kb-sub" id="kbSub" hidden>🔄 교체</button></div>
       <div class="kb-help" id="kbHelp"></div>
       <div class="kb-ctl">
         <div class="kb-dpad"><button data-d="u" aria-label="위">▲</button><button data-d="l" aria-label="왼쪽">◀</button><button data-d="r" aria-label="오른쪽">▶</button><button data-d="d" aria-label="아래">▼</button></div>
         <div class="kb-ab"><button id="kbB" class="kb-b">B<small>번트</small></button><button id="kbA" class="kb-a">A<small>스윙</small></button></div>
       </div></div>`;
     cv = el.querySelector('.kb-canvas'); ctx = cv.getContext('2d'); lastWide = false;
+    el.querySelector('#kbSub').onclick = showSub;
     if (keyOff) { keyOff(); keyOff = null; }
     bindPad();
     hud();
   }
+  // 경기 끝 — 내 팀 타자 기록
+  function boxScore() {
+    if (!G.T) return '';
+    const t = myT(), all = [...t.order, ...t.out.filter(p => p.pos !== 1 && p.role == null)];
+    const tr = p => `<tr class="${t.order.includes(p) ? '' : 'out'}"><td>${KB_PS[p.pos] || ''}</td><td>${escapeHtml(p.n)}</td><td>${p.g.ab}-${p.g.h}</td><td>${p.g.hr || ''}</td><td>${p.g.bb || ''}</td></tr>`;
+    const pits = [...t.out.filter(p => p.role), t.pit].filter(Boolean).map(p => escapeHtml(p.n)).join(' → ');
+    return `<div class="kbo-box"><b>${escapeHtml(KBO_TEAMS[t.ti].short)} 오늘 기록</b>
+      <table><tr><th></th><th>선수</th><th>타수-안타</th><th>홈런</th><th>볼넷</th></tr>${all.map(tr).join('')}</table>
+      <div class="kbo-box-p">투수 ${pits}</div></div>`;
+  }
+  function startGame(saved) {
+    G.T = [kbTeam(G.away, saved), kbTeam(G.home, null)];
+    if (window.__kbTest) window.__kbG = G;
+    G.msg = `플레이볼! 1회초 — ${KBO_TEAMS[G.away].name} 공격`;
+    renderShell(); newPitch(); P.wait += 0.8; flash('플레이볼!', '#fff'); run();
+  }
+  // 경기 전 라인업 — 타순·수비 위치·선발 출전·선발투수를 고르고 팀마다 저장
+  function lineupScreen() {
+    const ti = G.away, base = kbTeam(ti, kbLoadLine(ti));
+    const R0 = KBO_ROSTER[ti];
+    let order = base.order, bench = base.bench, sp = base.pit ? base.pit.id : null;
+    let mode = 'order', sel = null;          // sel: { from:'o'|'b', i }
+    const opp = kbTeam(G.home, null);
+    const draw = () => {
+      const T = KBO_TEAMS[ti], O = KBO_TEAMS[G.home];
+      const pRow = (p, i, from) => `<button class="kl-row ${sel && sel.from === from && sel.i === i ? 'sel' : ''}" data-f="${from}" data-i="${i}">
+        ${from === 'o' ? `<span class="kl-no">${i + 1}</span>` : ''}<span class="kl-pos">${KB_PS[p.pos] || ''}</span><b>${escapeHtml(p.n)}</b>
+        <small>${from === 'b' ? `원래 ${KB_PN[p.home] || ''} · ` : ''}타율 ${kbAvg(p)} · ${p.rec ? p.rec.hr : 0}홈런</small></button>`;
+      el.innerHTML = `<div class="mg kbo kbo-line">
+        <div class="kl-head"><b style="color:${T.c1}">${escapeHtml(T.name)}</b> 라인업 <span>vs ${escapeHtml(O.name)} (선발 ${escapeHtml(opp.pit ? opp.pit.n : '-')})</span></div>
+        <div class="kl-mode"><button data-m="order" class="${mode === 'order' ? 'on' : ''}">타순·선수</button><button data-m="pos" class="${mode === 'pos' ? 'on' : ''}">수비 위치</button></div>
+        <div class="kl-tip">${mode === 'order' ? '두 선수를 차례로 누르면 타순이 바뀌어요 · 후보를 누르면 그 자리에 들어가요' : '두 선수를 차례로 누르면 수비 위치가 서로 바뀌어요'}</div>
+        <div class="kl-list">${order.map((p, i) => pRow(p, i, 'o')).join('')}</div>
+        <div class="kl-sub">후보 야수</div>
+        <div class="kl-list">${bench.map((p, i) => pRow(p, i, 'b')).join('')}</div>
+        <div class="kl-sub">선발투수</div>
+        <div class="kl-sp">${R0.sp.map(p => `<button data-sp="${p.id}" class="${p.id === sp ? 'on' : ''}"><b>${escapeHtml(p.n)}</b><small>평균자책 ${p.rec.era.toFixed(2)}</small></button>`).join('')}</div>
+        <div class="kl-bp">구원: ${R0.bp.map(p => `${escapeHtml(p.n)}${p.role === 'CL' ? '(마무리)' : ''}`).join(' · ')}</div>
+        <div class="kl-btns"><button id="klReset">기본 라인업</button><button id="klGo" class="prime">경기 시작 ▶</button></div>
+        <div class="kl-note">KBO 2026 정규시즌 기록으로 고른 명단이에요(이름은 한 글자씩 바꿈). 경기 중엔 투구 전에 🔄 교체 버튼으로 대타·대주자·투수·수비 교체.</div>
+      </div>`;
+      el.querySelectorAll('.kl-mode button').forEach(b => b.onclick = () => { mode = b.dataset.m; sel = null; draw(); });
+      el.querySelectorAll('.kl-row').forEach(b => b.onclick = () => tap(b.dataset.f, +b.dataset.i));
+      el.querySelectorAll('.kl-sp button').forEach(b => b.onclick = () => { sp = +b.dataset.sp; draw(); });
+      el.querySelector('#klReset').onclick = () => { const d = kbTeam(ti, { order:R0.lineup.map(p => p.id) }); order = d.order; bench = d.bench; sel = null; draw(); };
+      el.querySelector('#klGo').onclick = () => {
+        const saved = { order:order.map(p => p.id), pos:Object.fromEntries(order.map(p => [p.id, p.pos])), sp };
+        try { localStorage.setItem(kbLineKey(ti), JSON.stringify(saved)); } catch (_) {}
+        startGame(saved);
+      };
+    };
+    function tap(from, i) {
+      if (!sel) { if (mode === 'pos' && from === 'b') return; sel = { from, i }; return draw(); }
+      const a = sel; sel = null;
+      if (a.from === from && a.i === i) return draw();
+      if (mode === 'pos') {                                         // 두 선수의 수비 위치 맞바꾸기
+        if (from === 'o' && a.from === 'o') { const x = order[a.i].pos; order[a.i].pos = order[i].pos; order[i].pos = x; }
+      } else if (a.from === 'o' && from === 'o') { const x = order[a.i]; order[a.i] = order[i]; order[i] = x; }
+      else if (a.from !== from) {                                   // 선발 ↔ 후보: 후보가 그 타순·위치로
+        const oi = a.from === 'o' ? a.i : i, bi = a.from === 'b' ? a.i : i;
+        const op = order[oi], np = bench[bi];
+        np.pos = op.pos; op.pos = op.home; order[oi] = np; bench[bi] = op;
+      }
+      draw();
+    }
+    if (gb()) gb().onclick = selectScreen;
+    draw();
+  }
   function selectScreen() {
     stop();
     if (gb()) gb().onclick = () => showView('hub');
-    Object.assign(G, { away:0, home:1, inning:1, half:0, outs:0, b:0, s:0, bases:[false, false, false], rA:0, rH:0, pc:[0, 0], over:false, msg:'', st:{ h:0, hr:0, xb:0, k:0, bb:0, pitches:0, contact:0, foul:0 } });
+    Object.assign(G, { away:0, home:1, inning:1, half:0, outs:0, b:0, s:0, bases:[false, false, false], rA:0, rH:0, pc:[0, 0], over:false, msg:'', T:null, st:{ h:0, hr:0, xb:0, k:0, bb:0, pitches:0, contact:0, foul:0 } });
     el.innerHTML = `<div class="mg kbo kbo-select">
       <div class="kbo-banner"><div class="kbo-msg">응원할 팀을 골라요 (선공·원정)</div></div>
       <div class="kbo-teamsel">${KBO_TEAMS.map((t, i) =>
@@ -979,8 +1151,7 @@ function startKbo(el) {
     el.querySelectorAll('.kbo-teamsel button').forEach(b => b.onclick = () => {
       G.away = +b.dataset.i;
       do { G.home = Math.floor(Math.random() * KBO_TEAMS.length); } while (G.home === G.away);
-      G.msg = `플레이볼! 1회초 — ${KBO_TEAMS[G.away].name} 공격`;
-      renderShell(); newPitch(); P.wait += 0.8; flash('플레이볼!', '#fff'); run();
+      if (AUTO || typeof KBO_ROSTER === 'undefined') startGame(null); else lineupScreen();
     });
   }
   if (window.__kbTest) window.__kbT = { G, get P() { return P; }, newPitch, contact, step, setKey:(k, v) => { input[k] = v; }, A:() => { pressA = true; }, B:() => { pressB = true; } };

@@ -1080,6 +1080,40 @@ body[data-game="hwatu"] {
 .kb-dpad [data-d="l"] { grid-column:1; grid-row:2; }
 .kb-dpad [data-d="r"] { grid-column:3; grid-row:2; }
 .kb-dpad [data-d="d"] { grid-column:2; grid-row:3; }
+/* 선수 명단 — 전광판 타자 줄 · 교체 버튼 · 라인업 화면 · 경기 끝 기록 */
+.sb-bat { display:flex; align-items:center; gap:.45em; padding:.22em .5em; background:#14203d; border-top:1px solid rgba(255,255,255,.12); white-space:nowrap; }
+.sb-bat b { background:#facc15; color:#0f172a; border-radius:3px; padding:0 .3em; font-size:.9em; }
+.sb-bat span { font-weight:800; } .sb-bat i { font-style:normal; color:#93c5fd; font-size:.9em; } .sb-bat em { font-style:normal; color:#cbd5e1; font-size:.85em; margin-left:auto; padding-left:.6em; }
+.kb-sub { position:absolute; left:6px; bottom:6px; padding:.35em .7em; border-radius:8px; border:1px solid rgba(255,255,255,.35); background:rgba(15,23,42,.78); color:#fff; font-weight:800; font-size:clamp(11px, 3vw, 13px); cursor:pointer; }
+.kb-sub[hidden] { display:none; }
+.kbo-subbox { width:min(340px,90%); max-height:80dvh; display:flex; flex-direction:column; }
+.kbo-sublist { display:flex; flex-direction:column; gap:6px; overflow-y:auto; margin-bottom:10px; }
+.kbo-sublist button { text-align:left; padding:10px 12px; border-radius:10px; border:1px solid #cbd5e1; background:#f8fafc; color:#0f172a; font-weight:700; cursor:pointer; display:flex; flex-direction:column; gap:2px; }
+.kbo-sublist button:disabled { opacity:.45; cursor:default; }
+.kbo-sublist small { color:#64748b; font-weight:600; }
+.kbo-subnote { font-size:.78rem !important; font-weight:600 !important; color:#64748b !important; margin:0 0 10px !important; }
+.kbo-line { gap:8px; }
+.kl-head { font-size:1.15rem; font-weight:800; } .kl-head span { display:block; font-size:.82rem; color:var(--muted); font-weight:600; }
+.kl-mode { display:flex; gap:6px; } .kl-mode button { flex:1; padding:9px; border-radius:10px; border:1px solid var(--line, #cbd5e1); background:transparent; color:inherit; font-weight:700; cursor:pointer; }
+.kl-mode button.on { background:#2563eb; border-color:#2563eb; color:#fff; }
+.kl-tip, .kl-note, .kl-bp { font-size:.78rem; color:var(--muted); }
+.kl-sub { font-weight:800; font-size:.9rem; margin-top:4px; }
+.kl-list { display:flex; flex-direction:column; gap:4px; width:100%; }
+.kl-mode, .kl-sp, .kl-btns { width:100%; }
+.kl-row { display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:10px; border:1px solid var(--line, #cbd5e1); background:var(--card, #fff); color:inherit; cursor:pointer; text-align:left; }
+.kl-row.sel { border-color:#f59e0b; background:#fef3c7; color:#0f172a; }
+.kl-row b { min-width:4.5em; } .kl-row small { margin-left:auto; color:var(--muted); font-size:.75rem; }
+.kl-no { width:1.4em; font-weight:900; color:#2563eb; }
+.kl-pos { min-width:1.6em; padding:0 .25em; height:1.6em; white-space:nowrap; border-radius:6px; display:grid; place-items:center; background:#1e293b; color:#fff; font-size:.8rem; font-weight:800; }
+.kl-sp { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px; }
+.kl-sp button { padding:7px 2px; border-radius:10px; border:1px solid var(--line, #cbd5e1); background:transparent; color:inherit; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:2px; font-size:.78rem; min-width:0; }
+.kl-sp button b { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; } .kl-sp small { font-size:.65rem; color:var(--muted); }
+.kl-sp button.on { background:#2563eb; border-color:#2563eb; color:#fff; } .kl-sp button.on small { color:#dbeafe; }
+.kl-btns { display:flex; gap:8px; } .kl-btns button { flex:1; padding:13px; border-radius:12px; border:none; font-weight:800; cursor:pointer; background:#e2e8f0; color:#0f172a; }
+.kl-btns .prime { background:#2563eb; color:#fff; flex:2; }
+.kbo-box { font-size:.85rem; } .kbo-box table { width:100%; border-collapse:collapse; margin:6px 0; }
+.kbo-box th, .kbo-box td { padding:4px 6px; border-bottom:1px solid var(--line, #e2e8f0); text-align:center; } .kbo-box td:nth-child(2) { text-align:left; font-weight:700; }
+.kbo-box tr.out td { color:var(--muted); } .kbo-box-p { color:var(--muted); }
 .kb-ab { display:flex; gap:14px; align-items:center; }
 .kb-ab button { width:68px; height:68px; border-radius:50%; border:none; font-size:1.3rem; font-weight:900; color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1; cursor:pointer; touch-action:none; box-shadow:0 4px 0 rgba(0,0,0,.35); }
 .kb-ab button small { font-size:.66rem; font-weight:800; margin-top:3px; opacity:.92; }
