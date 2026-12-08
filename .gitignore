@@ -2,3 +2,4 @@ node_modules/
 .wrangler/
 .dev.vars
 tools/kbo-roster/raw.json
+tools/kbo-roster/detail.json

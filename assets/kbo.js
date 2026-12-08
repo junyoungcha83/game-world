@@ -41,6 +41,22 @@ const KB_PN = { 1:'투수', 2:'포수', 3:'1루수', 4:'2루수', 5:'3루수', 6
 const KB_PS = { 1:'투', 2:'포', 3:'1루', 4:'2루', 5:'3루', 6:'유', 7:'좌', 8:'중', 9:'우', DH:'지' };
 const kbNm = p => (p && p.n) || '주자';
 const kbAvg = p => p && p.rec && p.rec.pa ? p.rec.avg.toFixed(3).replace(/^0/, '') : '-';
+// 타자 능력치(0~100, KBO 2026 기록 백분위 — tools/kbo-roster/build.py): con 정확 · pow 파워 · eye 선구 · spd 주력. 없으면 50(보통)
+const kbAb = p => (p && p.ab) || { con:50, pow:50, eye:50, spd:50 };
+// 타석: 1 = 우타석(3루 쪽에 서서 공을 왼쪽으로 당김) · -1 = 좌타석. 양타는 투수 손 반대쪽 타석(우투수면 좌타석)
+const kbSide = (p, pit) => !p ? 1 : p.bat === 'L' ? -1 : p.bat === 'S' ? (pit && pit.thr === 'L' ? 1 : -1) : 1;
+const kbBatNm = p => !p ? '' : p.bat === 'L' ? '좌타' : p.bat === 'S' ? '양타' : '우타';
+// 기록으로 본 타자 유형 — 정확·파워가 70 이상이면 그 유형
+function kbType(p) {
+  const a = kbAb(p);
+  if (!p || !p.ab) return '';
+  if (a.con >= 70 && a.pow >= 70) return '강타자';
+  if (a.pow >= 70) return '거포';
+  if (a.con >= 70) return '교타자';
+  if (a.spd >= 80) return '준족';
+  return '';
+}
+const kbAbTxt = p => { const a = kbAb(p), t = kbType(p); return `${kbBatNm(p)}${t ? ' ' + t : ''} · 정확 ${a.con} 파워 ${a.pow} 주력 ${a.spd}`; };
 // 팀 하나의 경기용 명단: 저장해 둔 내 라인업(order·pos·sp)이 있으면 그대로
 function kbTeam(ti, saved) {
   const R0 = (typeof KBO_ROSTER !== 'undefined' && KBO_ROSTER[ti]) || { lineup:[], sp:[], bp:[], bench:[] };
@@ -100,6 +116,8 @@ function startKbo(el) {
   const curBat = () => bT().order[bT().bat % 9];
   const nextBat = () => { bT().bat = (bT().bat + 1) % 9; };
   const myT = () => G.T[0];                                   // 내 팀 = 원정(선공)
+  const batSide = () => kbSide(curBat(), fT().pit);
+  const runSp = r => KB.RUN * (0.9 + 0.2 * kbAb(r && r.pl).spd / 100);   // 주력 0~100 → 기본 속도의 0.9~1.1배
   // 교체: 나간 선수 자리(타순·수비 위치·베이스)에 들어온 선수. 나간 선수는 다시 못 나온다
   function subIn(t, oldP, newP) {
     const i = t.order.indexOf(oldP);
@@ -139,7 +157,7 @@ function startKbo(el) {
     const runners = [];
     for (let i = 2; i >= 0; i--) if (G.bases[i]) runners.push({ pos:i+1, goal:i+1, last:i+1, orig:i+1, forced:false, ret:null, batter:false, id:i+1, pl:G.bases[i] });
     P = { phase:'pre', t:0, wait:R(1.0, 1.9), f, runners, ball:null, holder:null, ctrl:null, chaser:null,
-          chT:0, holdT:0, endT:0, batter:{ x:-3.4, y:0, swing:-1 }, px:0, pitchSpd:0, cross:null,
+          chT:0, holdT:0, endT:0, batter:{ x:-3.4 * batSide(), y:0, swing:-1 }, side:batSide(), px:0, pitchSpd:0, cross:null,
           swung:false, cpuSwing:false, cpuSwingY:0, outsPlay:0, runsPlay:0, forceThird:false,
           flash:null, deadT:0, result:null, hitBase:0, playT:0, fly:false, ev:[] };
     // 수비 시프트 없이 기본 위치에서 살짝 흔들어 매번 같은 그림이 되지 않게
@@ -162,9 +180,9 @@ function startKbo(el) {
     P.pitchSpd = spd; P.phase = 'pitch'; P.t = 0; G.st.pitches++; fT().pc++;   // 투구 수(지금 수비 팀 투수)
     if (cpuBat()) {                                   // 컴퓨터 타자: 직구 궤적만 보고 판단한다(변화구에 속는다)
       const pred = P.px + vx * T;
-      const strikeLike = Math.abs(pred) <= KB.PLATE + 0.25;
-      P.cpuSwing = Math.random() < (strikeLike ? 0.74 : 0.24);
-      P.cpuSwingY = P.batter.y + spd * SWING_HIT + randn() * spd * 0.035;
+      const strikeLike = Math.abs(pred) <= KB.PLATE + 0.25, a = kbAb(curBat());
+      P.cpuSwing = Math.random() < (strikeLike ? 0.74 : 0.34 - 0.2 * a.eye / 100);   // 선구가 좋으면 볼에 덜 속는다(14~34%)
+      P.cpuSwingY = P.batter.y + spd * SWING_HIT + randn() * spd * 0.035 * (1.25 - 0.5 * a.con / 100);   // 정확이 좋으면 타이밍이 덜 흔들린다
     }
   }
   function cpuPitch() {
@@ -176,16 +194,19 @@ function startKbo(el) {
 
   // ═════════ 타격 ═════════
   function contact(dyb, reach, bunt) {
-    const ty = dyb / 3.2, re = (reach - 2.9) / 2.1;
-    let q = 1 - 0.6 * Math.abs(ty) - 0.65 * Math.abs(re) + R(-0.08, 0.08);
+    const ty = dyb / 3.2, re = (reach - 2.9) / 2.1, ab = kbAb(curBat()), con = ab.con / 100, pw = ab.pow / 100;
+    let q = 1 - (0.68 - 0.16 * con) * Math.abs(ty) - (0.73 - 0.16 * con) * Math.abs(re) + R(-0.08, 0.08);   // 정확이 좋으면 빗맞아도 덜 나빠진다
     q = clamp(q, 0, 1);
-    let th = -ty * 0.8 + re * 0.3 + R(-1, 1) * (0.12 + 0.3 * (1 - q));   // + 쪽 = 우익수 방향
+    // + 쪽 = 우익수 방향. 일찍 맞으면 당겨친다 — 우타는 좌익수 쪽, 좌타는 우익수 쪽(P.side 로 뒤집음)
+    // 당겨치는 성향(실제 타자들처럼, 파워 타자일수록 더)도 더한다
+    let th = P.side * (-ty * 0.8 + re * 0.3 - 0.05 - 0.1 * pw) + R(-1, 1) * (0.12 + 0.3 * (1 - q));
     let a; const r = Math.random();
     if (q > 0.75) a = R(4, 36);
     else if (q > 0.45) a = r < 0.5 ? R(-12, 10) : R(10, 42);
     else a = r < 0.55 ? R(-22, 2) : r < 0.82 ? R(42, 74) : R(-6, 24);
     if (q < 0.18 && Math.random() < 0.5) th = (Math.random() < 0.5 ? -1 : 1) * R(0.85, 2.4);   // 빗맞아 파울
-    let v = 40 + 100 * q + R(-5, 5);
+    if (!bunt && a > 0) a += (pw - 0.5) * 6;                       // 파워 타자는 공을 더 띄운다
+    let v = (40 + 100 * q) * (0.84 + 0.22 * pw) + R(-5, 5);         // 파워 → 타구 속도 0.84~1.06배(멀리 날아감)
     if (bunt) {                                                    // 번트: 약하게 앞으로 굴린다(가끔 파울)
       v = R(16, 30); a = R(-14, 2);
       th = Math.random() < 0.22 ? (Math.random() < 0.5 ? -1 : 1) * R(0.85, 1.4) : R(-0.65, 0.65);
@@ -196,12 +217,12 @@ function startKbo(el) {
     Object.assign(b, { kind:'batted', vx:vh * Math.sin(th), vy:vh * Math.cos(th), vz:v * Math.sin(ar), z:3, ax:0,
                        bounced:false, fair:null, by:null, byT:0 });
     P.phase = 'play'; P.playT = 0; P.fly = a >= 14; P.launch = a; G.st.contact++;
-    if (AUTO) P.log = { q:+q.toFixed(2), a:Math.round(a), v:Math.round(v), th:+th.toFixed(2) };
+    if (AUTO) P.log = { q:+q.toFixed(2), a:Math.round(a), v:Math.round(v), th:+th.toFixed(2), side:P.side, con:ab.con, pow:ab.pow };
     kbSnd('hit');
     // 주자: 타자 주자는 1루로. 밀려나는(포스) 주자 표시
     const occ = [false, false, false, false];
     for (const r of P.runners) occ[r.orig] = true;
-    const br = { pos:0, goal:1, last:0, orig:0, forced:true, ret:null, batter:true, id:0, pl:curBat() };
+    const br = { pos:P.side < 0 ? 0.03 : 0, goal:1, last:0, orig:0, forced:true, ret:null, batter:true, id:0, pl:curBat() };
     P.runners.push(br);
     for (const r of P.runners) if (!r.batter) {
       if (Number.isInteger(r.pos)) r.pos += KB.LEAD;            // 리드하고 있던 만큼 앞에서 출발(투구 전에 이미 리드했으면 그대로)
@@ -230,7 +251,7 @@ function startKbo(el) {
     const cv = P.f[PICK_COVER[pk.k]];
     moveTo(cv, bx + (pk.k === 1 ? -1.2 : pk.k === 3 ? 1.2 : 0), by, KB.FIELD * 1.2, dt);
     const r = P.runners.find(x => x.orig === pk.k);
-    if (r && pk.t > pk.react && r.pos > pk.k) r.pos = Math.max(pk.k, r.pos - KB.RUN * 1.1 / 90 * dt);   // 주자가 몸을 날려 귀루
+    if (r && pk.t > pk.react && r.pos > pk.k) r.pos = Math.max(pk.k, r.pos - runSp(r) * 1.1 / 90 * dt);   // 주자가 몸을 날려 귀루
     if (!b.held && Math.hypot(b.x - cv.x, b.y - cv.y) < 3.6 && b.z < 8) {
       b.held = true; kbSnd('catch');
       if (r && r.pos - pk.k > 0.02) {                               // 태그가 먼저 — 견제 아웃
@@ -326,9 +347,9 @@ function startKbo(el) {
     return [p0[0] + (p1[0] - p0[0]) * f, p0[1] + (p1[1] - p0[1]) * f];
   }
   function stepRunners(dt) {
-    const sp = KB.RUN / 90 * dt;
     for (const r of [...P.runners]) {
       if (r.pos === r.goal) continue;
+      const sp = runSp(r) / 90 * dt;
       const dir = r.goal > r.pos ? 1 : -1;
       const np = dir > 0 ? Math.min(r.goal, r.pos + sp) : Math.max(r.goal, r.pos - sp);
       if (dir > 0 && Math.floor(np) > Math.floor(r.pos + 1e-9)) r.last = Math.floor(np);   // 베이스를 밟고 지나감
@@ -378,7 +399,7 @@ function startKbo(el) {
       if (moving && (r.goal < r.pos || r.goal - r.pos > 0.18)) continue;   // 달리는 중엔 베이스 바로 앞에서 한 번 더 판단(돌아 뛰기)
       const next = (moving ? r.goal : Math.floor(r.pos)) + 1;
       if (next > 4) continue;
-      const tr = (next - r.pos) * 90 / KB.RUN;
+      const tr = (next - r.pos) * 90 / runSp(r);
       const tt = ballEta(next);
       const margin = next === 4 ? 0.2 : 0.6;
       if (tr + margin < tt) r.goal = next;
@@ -505,7 +526,7 @@ function startKbo(el) {
       if (k == null) continue;
       const kk = k === 0 ? 4 : k;
       const [bx, by] = kbBaseXY(k);
-      const tr = (r.ret != null ? (r.pos - r.ret) : (kk - r.pos)) * 90 / KB.RUN;
+      const tr = (r.ret != null ? (r.pos - r.ret) : (kk - r.pos)) * 90 / runSp(r);
       const dSelf = Math.hypot(bx - h.x, by - h.y);
       const tt = Math.min(dSelf / KB.FIELD, dSelf / KB.THROW + 0.3) + need;
       if (tt < tr && (!best || kk > best.kk)) best = { k, kk, dSelf };
@@ -599,11 +620,13 @@ function startKbo(el) {
     if (P.flash) { P.flash.t -= dt; if (P.flash.t <= 0) P.flash = null; }
     const b = P.ball;
     if (P.phase === 'pre') {
+      const sd = batSide();                                         // 투수가 바뀌면 양타 타자는 타석을 옮긴다
+      if (sd !== P.side) { P.side = sd; P.batter.x = -3.4 * sd; }
       if (!cpuBat()) {                                              // 내 타자: 타석 안에서 위치 이동 · B 번트 자세
         if (pressB) P.bunt = !P.bunt;
         const bt = P.batter, s = 5 * dt;
         if (input.l) bt.x -= s; if (input.r) bt.x += s; if (input.u) bt.y += s; if (input.d) bt.y -= s;
-        bt.x = clamp(bt.x, -5.4, -2.2); bt.y = clamp(bt.y, -2.6, 2.6);
+        bt.x = P.side > 0 ? clamp(bt.x, -5.4, -2.2) : clamp(bt.x, 2.2, 5.4); bt.y = clamp(bt.y, -2.6, 2.6);
       }
       if (cpuField()) { if (P.t > P.wait) cpuPitch(); }
       else {                                                        // 내 투수: 투수판 위치 + A 투구
@@ -630,7 +653,7 @@ function startKbo(el) {
       if (!cpuBat() && pressB && bt.swing < 0) P.bunt = !P.bunt;      // B = 번트 자세(다시 누르면 풀기)
       if (P.bunt && bt.swing < 0 && P.buntDone == null && b.y <= bt.y + 1) {   // 번트: 배트에 공이 닿는 순간
         P.buntDone = true;
-        const reach = b.x - bt.x;
+        const reach = (b.x - bt.x) * P.side;
         if (reach >= 0.3 && reach <= 4.8) return contact(0, reach, true);
         // 배트가 안 닿는 공이면 배트를 빼서 그냥 보낸 것으로(존 안이면 스트라이크, 밖이면 볼)
       }
@@ -642,8 +665,8 @@ function startKbo(el) {
         const before = bt.swing; bt.swing += dt;
         if (before < SWING_HIT && bt.swing >= SWING_HIT) {                // 배트가 홈플레이트 위를 지나는 순간
           const over = bt.swing - SWING_HIT;
-          const dyb = (b.y - b.vy * over) - bt.y, reach = (b.x - b.vx * over) - bt.x;   // 그 순간의 공 위치
-          const wide = cpuBat() ? 1 : 1.35;                             // 사람이 칠 때는 맞히는 구간을 조금 넓게
+          const dyb = (b.y - b.vy * over) - bt.y, reach = ((b.x - b.vx * over) - bt.x) * P.side;   // 그 순간의 공 위치(좌타석은 좌우를 뒤집어 같은 계산)
+          const wide = (cpuBat() ? 1 : 1.35) * (0.9 + 0.2 * kbAb(curBat()).con / 100);   // 사람이 칠 때는 맞히는 구간을 조금 넓게 · 정확이 좋으면 덜 헛친다
           if (dyb >= -3.2 * wide && dyb <= 4.2 * wide && reach >= 0.7 && reach <= 5.0 + (wide - 1) * 2) return contact(dyb / wide, reach);
         }
       }
@@ -816,7 +839,8 @@ function startKbo(el) {
   // 스윙 각도(라디안, 0 = 홈플레이트 쪽): 포수 쪽(뒤)으로 든 배트(+2.5) → 홈플레이트 위(공 맞는 순간 ≈0, SWING_HIT) → 투수 쪽(앞) 팔로스루(-2.7)
   const SWING_END = 0.3;
   const swingAng = (t) => { const u = Math.min(1, Math.max(0, t / SWING_END)); const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2; return 2.5 - e * 5.2; };
-  function batterFig(c, x, y, k, body, cap, sw) {
+  function batterFig(c, x, y, k, body, cap, sw, side) {
+    if (side < 0) { c.save(); c.translate(x, 0); c.scale(-1, 1); c.translate(-x, 0); batterFig(c, x, y, k, body, cap, sw, 1); c.restore(); return; }   // 좌타 = 좌우 거울
     person(c, x, y, k, body, cap, 0, null);
     c.save(); c.translate(x, y); c.scale(k, k); c.translate(3, -8);
     if (sw !== 'bunt' && sw > 0 && sw < SWING_END + 0.12) {                     // 배트가 지나간 자리(부채꼴 잔상)
@@ -871,7 +895,7 @@ function startKbo(el) {
     }
     items.push({ y:-7.5, d:() => { const [x, y] = PX(0.8 * HX, -7.5 * HX); umpireFig(c, x, y, k); } });
     const battingNow = P.phase === 'pre' || P.phase === 'pitch' || P.phase === 'pickoff' || (P.phase === 'dead' && P.result !== 'play');
-    if (battingNow) items.push({ y:P.batter.y, d:() => { const [x, y] = PX(P.batter.x * HX, P.batter.y * HX); batterFig(c, x, y, k, bT.c1, bT.c2, P.bunt && P.batter.swing < 0 ? 'bunt' : P.batter.swing); } });
+    if (battingNow) items.push({ y:P.batter.y, d:() => { const [x, y] = PX(P.batter.x * HX, P.batter.y * HX); batterFig(c, x, y, k, bT.c1, bT.c2, P.bunt && P.batter.swing < 0 ? 'bunt' : P.batter.swing, P.side); } });
     for (const r of P.runners) {
       if (r.batter && battingNow) continue;
       const [rx, ry] = runnerXY(r);
@@ -924,7 +948,7 @@ function startKbo(el) {
     const base = (on, x, y) => `<rect x="${x}" y="${y}" width="13" height="13" transform="rotate(45 ${x + 6.5} ${y + 6.5})" class="${on ? 'on' : ''}"/>`;
     const ft = fT(), bt = bT(), cb = curBat();
     const pn = ft.pit ? `${escapeHtml(F.short)} ${escapeHtml(ft.pit.n)}` : `${escapeHtml(F.short)} 투수`;
-    const bl = cb ? `<div class="sb-bat"><b>${bt.bat % 9 + 1}</b><span>${escapeHtml(cb.n)}</span><i>${KB_PS[cb.pos] || ''}</i><em>${cb.g.ab}타수 ${cb.g.h}안타</em></div>` : '';
+    const bl = cb ? `<div class="sb-bat"><b>${bt.bat % 9 + 1}</b><span>${escapeHtml(cb.n)}</span><i>${KB_PS[cb.pos] || ''}·${kbBatNm(cb).slice(0, 1)}</i><em>${cb.g.ab}타수 ${cb.g.h}안타</em></div>` : '';
     return `<div class="sb-top"><b class="sb-p">P</b><span class="sb-pn">${pn}</span><span class="sb-pc">⚾ ${ft.pc}</span></div>
       <div class="sb-main">
         <div class="sb-teams">${row(A, G.rA, G.half === 0)}${row(H, G.rH, G.half === 1)}</div>
@@ -1005,7 +1029,7 @@ function startKbo(el) {
       ov.innerHTML = `<div class="kbo-quit-box kbo-subbox"><p>${escapeHtml(it.label)}</p>
         <div class="kbo-sublist">${it.list.map((p, i) => `<button data-i="${i}">${it.pitcher
           ? row(p, ` · ${p.role === 'CL' ? '마무리' : '구원'} · 평균자책 ${p.rec ? p.rec.era.toFixed(2) : '-'}`)
-          : row({ ...p, pos:p.home }, ` · 타율 ${kbAvg(p)} · ${p.rec ? p.rec.hr : 0}홈런`)}</button>`).join('')}</div>
+          : row({ ...p, pos:p.home }, ` · 타율 ${kbAvg(p)} · ${p.rec ? p.rec.hr : 0}홈런 · ${kbAbTxt(p)}`)}</button>`).join('')}</div>
         <div class="kbo-quit-btns"><button id="sbBack">뒤로</button></div></div>`;
       ov.querySelector('#sbBack').onclick = menu;
       ov.querySelectorAll('.kbo-sublist button').forEach(b => b.onclick = () => { it.apply(it.list[+b.dataset.i]); flash('선수 교체', '#93c5fd'); close(); });
@@ -1096,7 +1120,7 @@ function startKbo(el) {
       const T = KBO_TEAMS[ti], O = KBO_TEAMS[G.home];
       const pRow = (p, i, from) => `<button class="kl-row ${sel && sel.from === from && sel.i === i ? 'sel' : ''}" data-f="${from}" data-i="${i}">
         ${from === 'o' ? `<span class="kl-no">${i + 1}</span>` : ''}<span class="kl-pos">${KB_PS[p.pos] || ''}</span><b>${escapeHtml(p.n)}</b>
-        <small>${from === 'b' ? `원래 ${KB_PN[p.home] || ''} · ` : ''}타율 ${kbAvg(p)} · ${p.rec ? p.rec.hr : 0}홈런</small></button>`;
+        <small>${from === 'b' ? `원래 ${KB_PN[p.home] || ''} · ` : ''}타율 ${kbAvg(p)} · ${p.rec ? p.rec.hr : 0}홈런<br>${kbAbTxt(p)}</small></button>`;
       el.innerHTML = `<div class="mg kbo kbo-line">
         <div class="kl-head"><b style="color:${T.c1}">${escapeHtml(T.name)}</b> 라인업 <span>vs ${escapeHtml(O.name)} (선발 ${escapeHtml(opp.pit ? opp.pit.n : '-')})</span></div>
         <div class="kl-mode"><button data-m="order" class="${mode === 'order' ? 'on' : ''}">타순·선수</button><button data-m="pos" class="${mode === 'pos' ? 'on' : ''}">수비 위치</button></div>
@@ -1105,7 +1129,7 @@ function startKbo(el) {
         <div class="kl-sub">후보 야수</div>
         <div class="kl-list">${bench.map((p, i) => pRow(p, i, 'b')).join('')}</div>
         <div class="kl-sub">선발투수</div>
-        <div class="kl-sp">${R0.sp.map(p => `<button data-sp="${p.id}" class="${p.id === sp ? 'on' : ''}"><b>${escapeHtml(p.n)}</b><small>평균자책 ${p.rec.era.toFixed(2)}</small></button>`).join('')}</div>
+        <div class="kl-sp">${R0.sp.map(p => `<button data-sp="${p.id}" class="${p.id === sp ? 'on' : ''}"><b>${escapeHtml(p.n)}</b><small>${p.thr === 'L' ? '좌투' : '우투'} · 평균자책 ${p.rec.era.toFixed(2)}</small></button>`).join('')}</div>
         <div class="kl-bp">구원: ${R0.bp.map(p => `${escapeHtml(p.n)}${p.role === 'CL' ? '(마무리)' : ''}`).join(' · ')}</div>
         <div class="kl-btns"><button id="klReset">기본 라인업</button><button id="klGo" class="prime">경기 시작 ▶</button></div>
         <div class="kl-note">KBO 2026 정규시즌 기록으로 고른 명단이에요(이름은 한 글자씩 바꿈). 경기 중엔 투구 전에 🔄 교체 버튼으로 대타·대주자·투수·수비 교체.</div>
