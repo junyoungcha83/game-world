@@ -837,51 +837,110 @@ function startKbo(el) {
   function rr(c, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); c.beginPath(); c.moveTo(x + r, y);
     c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
   function shadow(c, x, y, rx) { c.save(); c.fillStyle = 'rgba(0,0,0,.22)'; c.beginPath(); c.ellipse(x, y, rx, rx * 0.42, 0, 0, 7); c.fill(); c.restore(); }
-  // 사람(기존 프로야구 캐릭터 그대로): run>0 이면 팔다리를 흔든다, glove: 글러브 높이(null 이면 없음)
-  function person(c, x, y, k, body, cap, run, glove) {
-    c.save(); c.translate(x, y); c.scale(k, k); x = 0; y = 0;
-    shadow(c, x, y + 5, 6.5);
-    const sw = run > 0 ? Math.sin(run * Math.PI * 2) : 0.25;
-    c.lineCap = 'round';
-    c.strokeStyle = '#20293a'; c.lineWidth = 2.6;
-    c.beginPath(); c.moveTo(x, y - 1); c.lineTo(x - 3.6 * sw, y + 5); c.stroke();
-    c.beginPath(); c.moveTo(x, y - 1); c.lineTo(x + 3.6 * sw, y + 5); c.stroke();
-    c.fillStyle = body; rr(c, x - 3.8, y - 10, 7.6, 10, 3); c.fill();
-    c.strokeStyle = skin; c.lineWidth = 2.4;
-    if (glove != null) { c.beginPath(); c.moveTo(x - 2, y - 8); c.lineTo(x - 5, glove + 3); c.stroke(); }
-    else { c.beginPath(); c.moveTo(x - 2, y - 8); c.lineTo(x - 2 - 3.4 * sw, y - 3.5); c.stroke(); }
-    c.beginPath(); c.moveTo(x + 2, y - 8); c.lineTo(x + 2 + 3.4 * sw, y - 3.5); c.stroke();
-    c.fillStyle = skin; c.beginPath(); c.arc(x, y - 13.4, 4, 0, 7); c.fill();
-    c.fillStyle = cap; c.beginPath(); c.arc(x, y - 14.2, 4.2, Math.PI * 0.97, Math.PI * 2.03); c.fill();
-    c.fillStyle = cap; rr(c, x - 6, y - 15.2, 4.5, 2, 1); c.fill();
-    if (glove != null) { c.fillStyle = '#8b5a2b'; c.beginPath(); c.arc(x - 6.5, glove, 3.6, 0, 7); c.fill(); }
+  // ── 선수 그림: 큰머리 캐릭터(2026-12 시안 B) ──
+  //   kind: 'field' 글러브 든 야수 · 'stand' 서 있는 주자 · 'run' 달리기 · 'bat' 타자 · 'pitch' 투수(o.p 0~1: 0~0.35 세트, 0.65~1 던짐) · 'catch' 포수 · 'ump' 심판
+  //   col = chKit(팀, 홈팀?) — 원정은 팀색 유니폼, 홈은 흰 유니폼 + 팀색 모자. 좌표 단위는 예전 사람 그림과 같다(발 y=+4.4, 머리 꼭대기 ≈ -21)
+  const CH_OL = '#18202e';
+  const CHB = { hr:6.2, hy:-14.4, tw:9, tTop:-8.6, tBot:-0.6, hipY:-1.2, foot:4.4, olw:1.1, lw:2.8, aw:2.3, gr:3.6, fs:1.1, bat:13 };
+  const chShade = (hex, f) => { const n = parseInt(hex.slice(1), 16); const m = v => Math.max(0, Math.min(255, Math.round(v * f))); return `rgb(${m(n >> 16)},${m((n >> 8) & 255)},${m(n & 255)})`; };
+  const chKit = (T, home) => { const lightOn = T.c2 === '#111111' ? '#ffffff' : T.c2;
+    return home ? { body:'#f3f4f6', cap:T.c1, trim:T.c1, pants:'#f3f4f6' } : { body:T.c1, cap:T.c1, trim:lightOn, pants:'#cfd5de' }; };
+  const CH_UMP = { body:'#1d2738', cap:'#151b27', trim:'#151b27', pants:'#7b8597' };
+  function chLimb(c, pts, w, color, ol) {
+    c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y));
+    if (ol !== false) { c.strokeStyle = CH_OL; c.lineWidth = w + CHB.olw * 1.6; c.stroke(); }
+    c.strokeStyle = color; c.lineWidth = w; c.stroke();
+  }
+  function chDot(c, x, y, r, fill, stroke) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = fill; c.fill(); if (stroke) { c.strokeStyle = CH_OL; c.lineWidth = CHB.olw; c.stroke(); } }
+  function chShoe(c, x, y) { c.fillStyle = CH_OL; c.beginPath(); c.ellipse(x - 0.7, y, 1.9 * CHB.fs, 1.05 * CHB.fs, 0, 0, 7); c.fill(); }
+  function chGlove(c, x, y, r) { chDot(c, x, y, r, '#a0652f', true); c.fillStyle = '#6b3f1d'; c.beginPath(); c.arc(x + r * 0.15, y + r * 0.1, r * 0.48, 0, 7); c.fill();
+    c.strokeStyle = '#d9b48a'; c.lineWidth = 0.35; c.beginPath(); c.arc(x, y, r * 0.75, 3.6, 5.4); c.stroke(); }
+  function chLeg(c, hip, foot, col) { chLimb(c, [hip, foot], CHB.lw, col.pants); chShoe(c, foot[0], foot[1]); }
+  function chHead(c, col, kind) {
+    const r = CHB.hr, hy = CHB.hy;
+    chDot(c, 0, hy, r, skin, true);
+    chDot(c, r * 0.42, hy + r * 0.08, r * 0.22, '#e7b588');                                   // 귀
+    for (const ex of [-r * 0.44, r * 0.02]) {                                                // 눈(반짝이 점)
+      c.fillStyle = '#1b1f2a'; c.beginPath(); c.ellipse(ex, hy + r * 0.12, r * 0.15, r * 0.21, 0, 0, 7); c.fill();
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(ex - r * 0.04, hy + r * 0.04, r * 0.06, 0, 7); c.fill();
+    }
+    c.fillStyle = 'rgba(244,114,128,.45)'; c.beginPath(); c.arc(-r * 0.66, hy + r * 0.42, r * 0.14, 0, 7); c.arc(r * 0.26, hy + r * 0.42, r * 0.14, 0, 7); c.fill();   // 볼
+    c.strokeStyle = '#7a3a2a'; c.lineWidth = r * 0.07; c.beginPath(); c.arc(-r * 0.2, hy + r * 0.45, r * 0.12, 0.3, 2.8); c.stroke();                               // 입
+    c.strokeStyle = CH_OL; c.lineWidth = CHB.olw;
+    if (kind === 'bat') {                                                                    // 타자 헬멧: 귀덮개 + 반사광
+      c.fillStyle = col.cap; c.beginPath(); c.arc(0, hy - r * 0.12, r * 1.1, Math.PI * 0.93, Math.PI * 2.07); c.closePath(); c.fill(); c.stroke();
+      rr(c, r * 0.18, hy - r * 0.35, r * 0.95, r * 1.05, r * 0.35); c.fill(); c.stroke();
+      rr(c, -r * 1.5, hy - r * 0.32, r * 0.85, r * 0.36, r * 0.16); c.fillStyle = chShade(col.cap, 0.7); c.fill(); c.stroke();
+      c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = r * 0.14; c.beginPath(); c.arc(0, hy - r * 0.12, r * 0.78, Math.PI * 1.15, Math.PI * 1.45); c.stroke(); return;
+    }
+    c.fillStyle = col.cap; c.beginPath(); c.arc(0, hy - r * 0.15, r * 1.04, Math.PI * 0.98, Math.PI * 2.02); c.closePath(); c.fill(); c.stroke();
+    rr(c, -r * 1.62, hy - r * 0.3, r * 1.15, r * 0.44, r * 0.2); c.fillStyle = kind === 'ump' ? col.cap : chShade(col.cap, 0.72); c.fill(); c.stroke();
+    if (kind !== 'ump') chDot(c, -r * 0.35, hy - r * 0.62, r * 0.2, col.trim === col.cap ? '#ffffff' : col.trim);   // 모자 마크
+  }
+  function chTorso(c, col, protector) {
+    const T = CHB.tTop, B = CHB.tBot, w = CHB.tw;
+    rr(c, -w / 2, T, w, B - T, 2); c.fillStyle = protector ? '#2b3445' : col.body; c.fill(); c.strokeStyle = CH_OL; c.lineWidth = CHB.olw; c.stroke();
+    if (protector) return;
+    c.strokeStyle = col.trim; c.lineWidth = 0.55; c.beginPath(); c.moveTo(-0.6, T + 0.6); c.lineTo(-0.6, B - 1.2); c.stroke();   // 단추줄
+    c.fillStyle = col.trim; c.fillRect(-w / 2 + 0.4, T + 0.9, w - 0.8, 0.5);                                                         // 어깨 선
+    c.fillStyle = CH_OL; c.fillRect(-w / 2 + 0.2, B - 1.5, w - 0.4, 1.1);                                                            // 벨트
+  }
+  function chFig(c, kind, x, y, k, col, o) {
+    o = o || {};
+    c.save(); c.translate(x, y); c.scale(k * (o.side || 1), k); c.lineCap = 'round'; c.lineJoin = 'round';
+    const T = CHB.tTop, B = CHB.tBot, hipY = CHB.hipY, F = CHB.foot, sh = [CHB.tw * 0.36, T + 1.6];
+    if (kind === 'catch') {                                                                  // 포수: 쪼그려 앉아 미트를 내민다
+      shadow(c, 0, F, 8);
+      c.translate(0, (F - hipY) * 0.42);
+      for (const s of [-1, 1]) { chLimb(c, [[s * 1.6, hipY], [s * 4.6, hipY + 1.5], [s * 3.6, F - (F - hipY) * 0.42]], CHB.lw, col.pants); chShoe(c, s * 3.6, F - (F - hipY) * 0.42); }
+      chTorso(c, col, true);
+      c.fillStyle = col.body; rr(c, -CHB.tw / 2 - 0.2, T + 0.4, 2.2, 3.2, 1); c.fill(); rr(c, CHB.tw / 2 - 2, T + 0.4, 2.2, 3.2, 1); c.fill();
+      chDot(c, 0, CHB.hy, CHB.hr * 1.02, '#3a4558', true);
+      rr(c, -CHB.hr * 0.95, CHB.hy - CHB.hr * 0.2, CHB.hr * 1.25, CHB.hr, CHB.hr * 0.25); c.fillStyle = '#9aa4b4'; c.fill(); c.strokeStyle = CH_OL; c.lineWidth = CHB.olw; c.stroke();
+      c.strokeStyle = '#2b3445'; c.lineWidth = 0.4;
+      for (let i = 1; i < 3; i++) { const yy = CHB.hy - CHB.hr * 0.2 + i * CHB.hr * 0.33; c.beginPath(); c.moveTo(-CHB.hr * 0.95, yy); c.lineTo(CHB.hr * 0.3, yy); c.stroke(); }
+      chLimb(c, [[-sh[0], sh[1]], [-CHB.tw * 0.7, (T + B) / 2]], CHB.aw, col.body); chGlove(c, -CHB.tw * 0.75 - 1.6, (T + B) / 2, CHB.gr * 1.2);
+      c.restore(); return;
+    }
+    shadow(c, 0, F, 6.8);
+    let lf = [-1.6, F], rf = [1.6, F];
+    let lh = [-sh[0] - 0.9, T + (B - T) * 0.75], rh = [sh[0] + 0.9, T + (B - T) * 0.75], gl = null;
+    if (kind === 'run') { const s = Math.sin(o.run * Math.PI * 2); lf = [-3.8 * s, F - Math.max(0, s) * 0.8]; rf = [3.8 * s, F - Math.max(0, -s) * 0.8];
+      lh = [-sh[0] + 3.2 * s, T + 4.5]; rh = [sh[0] - 3.2 * s, T + 4.5]; if (o.glove) gl = lh; }
+    if (kind === 'field') { lf = [-2.6, F]; rf = [2.6, F]; gl = [-CHB.tw * 0.8, o.hold ? T - 1 : T + 4.6]; lh = gl; rh = [sh[0] + 0.6, T + 4.8]; }
+    if (kind === 'bat') { lf = [-2.8, F]; rf = [2.8, F]; }
+    if (kind === 'ump') { lf = [-2.8, F]; rf = [2.8, F]; lh = [-2.2, hipY + 1.2]; rh = [2.2, hipY + 1.2]; }
+    if (kind === 'pitch') { const p = o.p || 0;
+      if (p < 0.35) { gl = [-0.4, T + 3.2]; lh = gl; rh = [0.6, T + 3.4]; }
+      else if (p < 0.65) { const u = (p - 0.35) / 0.3; lf = [-2.2, hipY + (F - hipY) * 0.35]; gl = [-1, T + 3]; lh = gl; rh = [sh[0] + 1 + 3 * u, T + 2 - 6 * u]; }
+      else { const u = Math.min(1, (p - 0.65) / 0.2); lf = [-5.2, F]; rf = [2.6, F - 0.6]; gl = [-1.4, T + 5]; lh = gl; rh = [sh[0] + 4 - 12 * u, T - 4 + 8 * u]; } }
+    chLeg(c, [1.3, hipY], rf, col); chLeg(c, [-1.3, hipY], lf, col);
+    chLimb(c, [[sh[0], sh[1]], rh], CHB.aw, skin);
+    if (kind !== 'bat') chDot(c, sh[0], sh[1] + 0.6, CHB.aw * 0.72, col.body);
+    chTorso(c, col, false);
+    if (kind !== 'bat') { chLimb(c, [[-sh[0], sh[1]], lh], CHB.aw, skin); chDot(c, -sh[0], sh[1] + 0.6, CHB.aw * 0.72, col.body); }
+    chHead(c, col, kind);
+    if (gl) chGlove(c, gl[0], gl[1], CHB.gr);
+    if (kind === 'bat') {                                                                    // 방망이: 예전과 같은 회전축(3,-8 근처)·각도(swingAng)
+      const pv = [CHB.tw * 0.36, T + 2.2], sw = o.sw;
+      chLimb(c, [[-sh[0], sh[1]], [pv[0] - 0.6, pv[1] + 0.4]], CHB.aw, skin); chLimb(c, [[sh[0], sh[1]], pv], CHB.aw, skin);
+      c.save(); c.translate(pv[0], pv[1]);
+      if (sw !== 'bunt' && sw > 0 && sw < SWING_END + 0.12) {                                // 배트가 지나간 자리(부채꼴 잔상)
+        const a1 = swingAng(sw), a0 = swingAng(Math.max(0, sw - 0.09));
+        c.save(); c.globalAlpha = 0.3 * (1 - Math.max(0, sw - SWING_END) / 0.12); c.fillStyle = '#fff';
+        c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, CHB.bat + 1, Math.min(a0, a1), Math.max(a0, a1)); c.closePath(); c.fill(); c.restore();
+      }
+      c.rotate(sw === 'bunt' ? 0.1 : sw < 0 ? 2.5 : swingAng(sw));                          // 번트 = 배트를 눕혀 앞으로
+      c.beginPath(); c.moveTo(0.6, -0.65); c.lineTo(CHB.bat - 2, -1.25); c.quadraticCurveTo(CHB.bat, -1.3, CHB.bat, 0); c.quadraticCurveTo(CHB.bat, 1.3, CHB.bat - 2, 1.25); c.lineTo(0.6, 0.65); c.closePath();
+      c.fillStyle = '#b07a3e'; c.fill(); c.strokeStyle = CH_OL; c.lineWidth = CHB.olw * 0.8; c.stroke();
+      c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(3, -0.9, CHB.bat - 6, 0.45);
+      chDot(c, 0, 0, CHB.aw * 0.75, skin, true); c.restore();
+    }
     c.restore();
   }
   // 스윙 각도(라디안, 0 = 홈플레이트 쪽): 포수 쪽(뒤)으로 든 배트(+2.5) → 홈플레이트 위(공 맞는 순간 ≈0, SWING_HIT) → 투수 쪽(앞) 팔로스루(-2.7)
   const SWING_END = 0.3;
   const swingAng = (t) => { const u = Math.min(1, Math.max(0, t / SWING_END)); const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2; return 2.5 - e * 5.2; };
-  function batterFig(c, x, y, k, body, cap, sw, side) {
-    if (side < 0) { c.save(); c.translate(x, 0); c.scale(-1, 1); c.translate(-x, 0); batterFig(c, x, y, k, body, cap, sw, 1); c.restore(); return; }   // 좌타 = 좌우 거울
-    person(c, x, y, k, body, cap, 0, null);
-    c.save(); c.translate(x, y); c.scale(k, k); c.translate(3, -8);
-    if (sw !== 'bunt' && sw > 0 && sw < SWING_END + 0.12) {                     // 배트가 지나간 자리(부채꼴 잔상)
-      const a1 = swingAng(sw), a0 = swingAng(Math.max(0, sw - 0.09));
-      c.save(); c.globalAlpha = 0.28 * (1 - Math.max(0, sw - SWING_END) / 0.12);
-      c.fillStyle = '#fff'; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 15.5, Math.min(a0, a1), Math.max(a0, a1)); c.closePath(); c.fill(); c.restore();
-    }
-    const a = sw === 'bunt' ? 0.1 : sw < 0 ? 2.5 : swingAng(sw);               // 번트 = 배트를 눕혀 앞으로
-    c.rotate(a);
-    c.fillStyle = skin; c.beginPath(); c.arc(0, 0, 2, 0, 7); c.fill();
-    c.fillStyle = '#a5713c'; rr(c, 1, -1.3, 14, 2.6, 1.3); c.fill();
-    c.restore();
-  }
-  function catcherFig(c, x, y, k, body) { c.save(); c.translate(x, y); c.scale(k, k); shadow(c, 0, 5, 8);
-    c.fillStyle = '#2f3a4d'; rr(c, -7, -8, 14, 13, 5); c.fill(); c.fillStyle = body; rr(c, -5, -6, 10, 6, 3); c.fill();
-    c.fillStyle = '#9aa4b4'; c.beginPath(); c.arc(0, -11, 5, 0, 7); c.fill(); c.fillStyle = '#1e2635'; rr(c, -5.5, -14.5, 11, 3.6, 2); c.fill();
-    c.fillStyle = '#8b5a2b'; c.beginPath(); c.arc(-6, -4, 3.4, 0, 7); c.fill(); c.restore(); }
-  function umpireFig(c, x, y, k) { c.save(); c.translate(x, y); c.scale(k, k); shadow(c, 0, 5, 6);
-    c.fillStyle = '#111827'; rr(c, -5, -9, 10, 11, 4); c.fill(); c.fillStyle = skin; c.beginPath(); c.arc(0, -12, 4.2, 0, 7); c.fill();
-    c.fillStyle = '#111827'; c.beginPath(); c.arc(0, -13, 4.4, Math.PI, Math.PI * 2); c.fill(); c.restore(); }
   // 공 원근감: 높이 뜰수록 공이 크게(최대 약 3.5배), 땅 그림자는 작고 옅게 — 뜬공·땅볼이 한눈에 구별되게
   const ballR = (z) => Math.max(1.8, cam.s * 1.6) * (1 + Math.min(Math.max(z, 0), 110) / 36);
   function ballFig(c, b) {
@@ -898,29 +957,33 @@ function startKbo(el) {
     drawField(c);
     if (!P) return;
     const k = cam.s / S0 * 1.1, fT = fldTeam(), bT = batTeam();
+    const fK = chKit(fT, G.half === 0), bK = chKit(bT, G.half === 1);   // 홈 팀(말 공격·초 수비) = 흰 유니폼
     const HX = 2.7;                                   // 홈 주변(타자·포수·심판)은 실제보다 벌려서 그린다 — 겹쳐 보이지 않게
     const items = [];
     const t = performance.now() / 1000;
     for (const q of P.f) {
-      if (q.i === 1 && Math.hypot(q.x, q.y) < 8) { items.push({ y:q.y, d:() => { const [x, y] = PX(q.x * HX, q.y * HX); catcherFig(c, x, y, k, fT.c1); } }); continue; }
+      if (q.i === 1 && Math.hypot(q.x, q.y) < 8) { items.push({ y:q.y, d:() => { const [x, y] = PX(q.x * HX, q.y * HX); chFig(c, 'catch', x, y, k, fK); } }); continue; }
       const moving = P.phase === 'play' && Math.hypot(q.x - (q._px || q.x), q.y - (q._py || q.y)) > 0.01;
       q._px = q.x; q._py = q.y;
       const hold = P.holder === q.i;
       items.push({ y:q.y, d:() => {
         const [x, y] = PX(q.x, q.y);
-        person(c, x, y, k, fT.c1, fT.c2, moving ? t * 3 : 0, hold ? -12 : -6);
+        if (q.i === 0 && !moving && !hold && (P.phase === 'pre' || P.phase === 'pitch' || P.phase === 'pickoff')) {   // 투수: 세트 → 던진 뒤 팔로스루
+          const p = P.phase === 'pitch' ? 0.65 + Math.min(1, P.t / 0.25) * 0.35 : P.phase === 'pickoff' ? 1 : 0;
+          chFig(c, 'pitch', x, y, k, fK, { p });
+        } else chFig(c, moving ? 'run' : 'field', x, y, k, fK, { run:t * 3, glove:true, hold });
         if (P.ctrl === q.i && !cpuField() && P.phase === 'play') {          // 내가 조작하는 야수 표시
-          c.fillStyle = '#fde047'; c.beginPath(); c.moveTo(x, y - 22 * k); c.lineTo(x - 4.5, y - 29 * k); c.lineTo(x + 4.5, y - 29 * k); c.closePath(); c.fill();
+          c.fillStyle = '#fde047'; c.beginPath(); c.moveTo(x, y - 24 * k); c.lineTo(x - 4.5, y - 31 * k); c.lineTo(x + 4.5, y - 31 * k); c.closePath(); c.fill();
         }
       } });
     }
-    items.push({ y:-7.5, d:() => { const [x, y] = PX(0.8 * HX, -7.5 * HX); umpireFig(c, x, y, k); } });
+    items.push({ y:-7.5, d:() => { const [x, y] = PX(0.8 * HX, -7.5 * HX); chFig(c, 'ump', x, y, k, CH_UMP); } });
     const battingNow = P.phase === 'pre' || P.phase === 'pitch' || P.phase === 'pickoff' || (P.phase === 'dead' && P.result !== 'play');
-    if (battingNow) items.push({ y:P.batter.y, d:() => { const [x, y] = PX(P.batter.x * HX, P.batter.y * HX); batterFig(c, x, y, k, bT.c1, bT.c2, P.bunt && P.batter.swing < 0 ? 'bunt' : P.batter.swing, P.side); } });
+    if (battingNow) items.push({ y:P.batter.y, d:() => { const [x, y] = PX(P.batter.x * HX, P.batter.y * HX); chFig(c, 'bat', x, y, k, bK, { sw:P.bunt && P.batter.swing < 0 ? 'bunt' : P.batter.swing, side:P.side }); } });
     for (const r of P.runners) {
       if (r.batter && battingNow) continue;
       const [rx, ry] = runnerXY(r);
-      items.push({ y:ry, d:() => { const [x, y] = PX(rx, ry); person(c, x, y, k, bT.c1, bT.c2, r.pos !== r.goal ? t * 3.2 : 0, null); } });
+      items.push({ y:ry, d:() => { const [x, y] = PX(rx, ry); chFig(c, r.pos !== r.goal ? 'run' : 'stand', x, y, k, bK, { run:t * 3.2 }); } });
     }
     items.sort((a, b) => b.y - a.y).forEach(it => it.d());
     // 친 공·송구가 지나간 자리(옅은 잔상) — 뜬공은 커졌다 작아지는 점들, 땅볼은 땅 위 한 줄
