@@ -4831,19 +4831,23 @@ function startArchery(el){
   for(const g of Object.keys(ME)){ if(uname.endsWith(g)){ uname=g; break; } }   // 성 제거 → 준영/승호/승아
   const me = ME[uname] || {city:'서울', age:'-', team:'국가대표'};
 
+  // phase: aim(조준) → shot(쏘는 장면) → show(과녁 결과) → aim … 5발 뒤 cpu → result
   const G={ level:1, arrow:0, userScores:[], userMarks:[], cpuScores:[], cpuMarks:[],
-            phase:'ready', reticle:null, aiming:false, over:false, msg:'', raf:null, cpuTimer:null,
-            holdStart:0, startPos:null, wx:null, wy:null, ctx:null, cv:null };
+            phase:'aim', reticle:{x:cx,y:cy}, over:false, msg:'', raf:null, cpuTimer:null,
+            joy:{x:0,y:0}, key:{x:0,y:0}, drift:{x:0,y:0}, driftGoal:{x:0,y:0}, driftNext:0,
+            aimStart:0, last:0, shot:null, ctx:null, cv:null, dpr:1 };
 
-  const clamp = v => Math.max(8, Math.min(SW-8, v));
+  const clampC = v => Math.max(8, Math.min(SW-8, v));
   const sum = a => a.reduce((x,y)=>x+y,0);
+  const ease = p => p<0?0:p>1?1:(p<.5?2*p*p:1-Math.pow(-2*p+2,2)/2);
   const scoreAt = (x,y)=>{ const d=Math.hypot(x-cx,y-cy); if(d>R) return 0; return Math.max(0,10-Math.floor(d/(R/10))); };
+  const alive = ()=> G.cv && document.body.contains(G.cv);
   const stopAnim = ()=>{ if(G.raf){ cancelAnimationFrame(G.raf); G.raf=null; } if(G.cpuTimer){ clearInterval(G.cpuTimer); G.cpuTimer=null; } };
   function gauss(){ const u1=Math.random()||1e-9, u2=Math.random(); return Math.sqrt(-2*Math.log(u1))*Math.cos(2*Math.PI*u2); }
   function cpuArrow(level){ let sd=R*(0.52-level*0.043); sd=Math.max(R*0.045,sd);
     const x=cx+gauss()*sd, y=cy+gauss()*sd; return { x, y, s:scoreAt(x,y) }; }
 
-  // ── 그리기 ──
+  // ── 과녁 가까이 보기(조준·결과 화면) ──
   const ringColor = s => s>=9?'#f6d21a' : s>=7?'#e23b3b' : s>=5?'#2b6fd6' : s>=3?'#151b26' : '#eef2f7';
   function drawHit(c,x,y,col,isUser){ c.save(); c.beginPath(); c.arc(x,y,4.3,0,7); c.fillStyle=col; c.fill();
     c.lineWidth=1.6; c.strokeStyle=isUser?'#fff':'#374151'; c.stroke(); c.restore(); }
@@ -4852,65 +4856,209 @@ function startArchery(el){
     c.beginPath(); c.moveTo(x-18,y); c.lineTo(x-6,y); c.moveTo(x+6,y); c.lineTo(x+18,y);
     c.moveTo(x,y-18); c.lineTo(x,y-6); c.moveTo(x,y+6); c.lineTo(x,y+18); c.stroke();
     c.fillStyle='rgba(34,211,238,.95)'; c.beginPath(); c.arc(x,y,1.6,0,7); c.fill(); c.restore(); }
-  function drawScene(){ const c=G.ctx; if(!c) return;
+  function beginFrame(){ const c=G.ctx; c.setTransform(G.dpr,0,0,G.dpr,0,0); return c; }
+  function drawFace(c){
     c.fillStyle='#0f1630'; c.fillRect(0,0,SW,SH);
     for(let s=1;s<=10;s++){ const rad=(11-s)/10*R; c.beginPath(); c.arc(cx,cy,rad,0,7); c.fillStyle=ringColor(s); c.fill(); }
     for(let s=1;s<=10;s++){ const rad=(11-s)/10*R; c.beginPath(); c.arc(cx,cy,rad,0,7);
       c.lineWidth=1; c.strokeStyle=(s>=3&&s<=4)?'rgba(255,255,255,.45)':'rgba(0,0,0,.28)'; c.stroke(); }
     c.strokeStyle='rgba(0,0,0,.55)'; c.lineWidth=1;                       // 중앙 X
     c.beginPath(); c.moveTo(cx-5,cy); c.lineTo(cx+5,cy); c.moveTo(cx,cy-5); c.lineTo(cx,cy+5); c.stroke();
-    for(const m of G.cpuMarks) drawHit(c,clamp(m.x),clamp(m.y),'#c7ccd6',false);
+    for(const m of G.cpuMarks) drawHit(c,clampC(m.x),clampC(m.y),'#c7ccd6',false);
     for(const m of G.userMarks) drawHit(c,m.x,m.y,'#16a34a',true);
-    if(G.aiming && G.reticle) drawReticle(c,G.reticle.x,G.reticle.y);
+  }
+  function drawAimView(){ if(!G.ctx) return; const c=beginFrame(); drawFace(c);
+    if(G.phase==='aim') drawReticle(c,G.reticle.x,G.reticle.y); }
+
+  // ── 멀리서 본 장면: 선수 뒷모습 + 흐린 과녁 ──
+  const TX=186, TY=104, TR=12;                     // 먼 과녁 위치·반지름(세상 좌표)
+  const FACE={x:120,y:190};                        // 당긴 손(턱 옆) 위치
+  const AIM_DIR=(()=>{ const dx=TX-FACE.x, dy=TY-FACE.y, d=Math.hypot(dx,dy); return {x:dx/d,y:dy/d}; })();
+  const BOWH={x:FACE.x+AIM_DIR.x*48, y:FACE.y+AIM_DIR.y*48};   // 활 쥔 손(화살 방향 위)
+  let farTarget=null;                              // 작게 그린 뒤 크게 늘려 흐리게(블러 대용, 모든 브라우저 OK)
+  function makeFarTarget(){ const n=20, off=document.createElement('canvas'); off.width=off.height=n;
+    const o=off.getContext('2d'), h=n/2;
+    o.fillStyle='#d9c79a'; o.fillRect(0,0,n,n);                         // 짚단 받침
+    for(let s=1;s<=10;s++){ o.beginPath(); o.arc(h,h,(11-s)/10*h*0.86,0,7); o.fillStyle=ringColor(s); o.fill(); }
+    let cur=off;                                                        // 2배씩 여러 번 늘려 부드럽게 번지게
+    for(let k=0;k<3;k++){ const nx=document.createElement('canvas'); nx.width=nx.height=cur.width*2;
+      const q=nx.getContext('2d'); q.imageSmoothingEnabled=true; q.imageSmoothingQuality='high'; q.drawImage(cur,0,0,nx.width,nx.height); cur=nx; }
+    farTarget=cur; }
+  function drawField(c){
+    const sky=c.createLinearGradient(0,0,0,122); sky.addColorStop(0,'#7cc0ef'); sky.addColorStop(1,'#d8eefa');
+    c.fillStyle=sky; c.fillRect(-400,-400,1100,522);
+    c.fillStyle='rgba(255,255,255,.75)';                                 // 구름
+    for(const [x,y,r] of [[40,40,14],[58,36,18],[78,42,12],[230,28,12],[246,24,15],[262,30,11]]){ c.beginPath(); c.arc(x,y,r,0,7); c.fill(); }
+    c.fillStyle='#3f7a4a';                                               // 먼 숲
+    c.beginPath(); c.moveTo(-400,124);
+    for(let x=-400;x<=700;x+=14) c.lineTo(x, 116-Math.abs(Math.sin(x*0.09))*7-Math.abs(Math.sin(x*0.023))*6);
+    c.lineTo(700,124); c.closePath(); c.fill();
+    const g=c.createLinearGradient(0,120,0,300); g.addColorStop(0,'#86b960'); g.addColorStop(1,'#4f8f3a');
+    c.fillStyle=g; c.fillRect(-400,120,1100,600);
+    c.fillStyle='rgba(255,255,255,.12)';                                 // 잔디 깎은 줄(원근)
+    let y=122, hgt=2;
+    for(let i=0;i<9;i++){ if(i%2===0) c.fillRect(-400,y,1100,hgt); y+=hgt; hgt*=1.55; }
+    c.strokeStyle='rgba(255,255,255,.55)'; c.lineWidth=1;                // 사로 선(소실점=과녁)
+    for(const bx of [-120,30,330,480]){ c.beginPath(); c.moveTo(TX+(bx-TX)*0.04,122); c.lineTo(bx,320); c.stroke(); }
+    const hz=c.createLinearGradient(0,96,0,132); hz.addColorStop(0,'rgba(230,240,248,0)'); hz.addColorStop(.6,'rgba(230,240,248,.45)'); hz.addColorStop(1,'rgba(230,240,248,0)');
+    c.fillStyle=hz; c.fillRect(-400,96,1100,36);                         // 아지랑이(멀리 흐릿)
+    // 과녁 + 받침대 (흐리게)
+    c.save(); c.globalAlpha=.85; c.strokeStyle='#6b4a2b'; c.lineWidth=1.6;
+    c.beginPath(); c.moveTo(TX-TR*0.9,TY+TR*1.1); c.lineTo(TX-TR*1.3,TY+TR*1.75);
+    c.moveTo(TX+TR*0.9,TY+TR*1.1); c.lineTo(TX+TR*1.3,TY+TR*1.75); c.stroke();
+    if(!farTarget) makeFarTarget();
+    c.globalAlpha=1; c.imageSmoothingEnabled=true; c.drawImage(farTarget, TX-TR*1.16, TY-TR*1.16, TR*2.32, TR*2.32);
+    c.restore();
+  }
+  function drawArrowShaft(c,x1,y1,x2,y2,w){      // (x1,y1)=꼬리 → (x2,y2)=촉
+    c.save(); c.lineCap='round';
+    c.strokeStyle='#e5e7eb'; c.lineWidth=w; c.beginPath(); c.moveTo(x1,y1); c.lineTo(x2,y2); c.stroke();
+    const dx=x2-x1, dy=y2-y1, d=Math.hypot(dx,dy)||1, ux=dx/d, uy=dy/d;
+    c.strokeStyle='#ef4444'; c.lineWidth=w*2.2;                            // 깃
+    c.beginPath(); c.moveTo(x1,y1); c.lineTo(x1+ux*Math.min(d*.22,10*w),y1+uy*Math.min(d*.22,10*w)); c.stroke();
+    c.fillStyle='#64748b'; c.beginPath(); c.arc(x2,y2,w*0.9,0,7); c.fill();  // 촉
+    c.restore();
+  }
+  function drawArcher(c,draw,released){            // draw: 0~1 당긴 정도
+    const sk='#f2c9a0', shirt='#f8fafc', trim='#dc2626';
+    const LS={x:76,y:222}, RS={x:128,y:222}, HEAD={x:101,y:188};
+    // 활 쥔 팔(몸 뒤쪽으로 뻗음 → 먼저 그림)
+    c.lineCap='round'; c.strokeStyle=shirt; c.lineWidth=13;
+    c.beginPath(); c.moveTo(LS.x,LS.y); c.lineTo((LS.x+BOWH.x)/2,(LS.y+BOWH.y)/2); c.stroke();
+    c.strokeStyle=sk; c.lineWidth=9;
+    c.beginPath(); c.moveTo((LS.x+BOWH.x)/2,(LS.y+BOWH.y)/2); c.lineTo(BOWH.x,BOWH.y); c.stroke();
+    // 활(세로) + 시위
+    const top={x:BOWH.x-9,y:BOWH.y-64}, bot={x:BOWH.x-9,y:BOWH.y+64};
+    c.strokeStyle='#1f2937'; c.lineWidth=4;
+    c.beginPath(); c.moveTo(top.x,top.y); c.quadraticCurveTo(BOWH.x+16,BOWH.y,bot.x,bot.y); c.stroke();
+    c.strokeStyle='#2563eb'; c.lineWidth=6; c.beginPath(); c.moveTo(BOWH.x+3,BOWH.y-9); c.lineTo(BOWH.x+3,BOWH.y+9); c.stroke(); // 손잡이
+    const rest={x:BOWH.x-6,y:BOWH.y}, nock={x:rest.x+(FACE.x-rest.x)*draw, y:rest.y+(FACE.y-rest.y)*draw};
+    c.strokeStyle='rgba(255,255,255,.9)'; c.lineWidth=1;
+    c.beginPath(); c.moveTo(top.x,top.y); c.lineTo(nock.x,nock.y); c.lineTo(bot.x,bot.y); c.stroke();
+    if(!released && draw>0.05) drawArrowShaft(c,nock.x,nock.y,nock.x+AIM_DIR.x*64,nock.y+AIM_DIR.y*64,2);
+    // 몸통(뒷모습) — 흰 경기복, 빨간 옆선, 등번호
+    c.fillStyle=shirt; c.beginPath();
+    c.moveTo(LS.x-8,LS.y); c.quadraticCurveTo(HEAD.x,LS.y-14,RS.x+8,RS.y);
+    c.lineTo(RS.x+2,320); c.lineTo(LS.x-2,320); c.closePath(); c.fill();
+    c.strokeStyle='rgba(0,0,0,.12)'; c.lineWidth=1; c.stroke();
+    c.fillStyle=trim; c.fillRect(LS.x-6,LS.y+6,5,90); c.fillRect(RS.x+1,RS.y+6,5,90);
+    c.fillStyle='#1e3a8a'; c.font='800 22px system-ui,sans-serif'; c.textAlign='center'; c.textBaseline='middle';
+    c.fillText('KOR',HEAD.x+1,262);
+    // 머리(뒤통수)
+    c.fillStyle=sk; c.beginPath(); c.ellipse(HEAD.x-19,HEAD.y+3,4,6,0,0,7); c.ellipse(HEAD.x+19,HEAD.y+3,4,6,0,0,7); c.fill();
+    c.fillStyle='#d6b48f'; c.fillRect(HEAD.x-8,HEAD.y+14,16,12);         // 목
+    c.fillStyle='#1c1917'; c.beginPath(); c.arc(HEAD.x,HEAD.y,20,0,7); c.fill();
+    c.fillStyle='rgba(255,255,255,.08)'; c.beginPath(); c.arc(HEAD.x-6,HEAD.y-8,8,0,7); c.fill();
+    c.fillStyle='#fde047'; c.fillRect(HEAD.x-20,HEAD.y-6,40,5);           // 머리띠
+    // 시위 당기는 팔(카메라 쪽 → 마지막)
+    const elbow={x:RS.x+22-6*(1-draw), y:RS.y-8};
+    const hand=released?{x:FACE.x+12,y:FACE.y+6}:nock;
+    c.strokeStyle=shirt; c.lineWidth=14; c.beginPath(); c.moveTo(RS.x,RS.y); c.lineTo(elbow.x,elbow.y); c.stroke();
+    c.strokeStyle=sk; c.lineWidth=9; c.beginPath(); c.moveTo(elbow.x,elbow.y); c.lineTo(hand.x,hand.y); c.stroke();
+    c.fillStyle=sk; c.beginPath(); c.arc(hand.x,hand.y,5.5,0,7); c.fill();
+  }
+  // 쏘는 장면 타임라인(ms)
+  const T_DRAW=600, T_REL=850, T_FLY=700, T_HOLD=650;
+  function drawShot(now){
+    const S=G.shot, t=now-S.t0, c=beginFrame();
+    const hit={x:TX+(S.x-cx)/R*TR, y:TY+(S.y-cy)/R*TR};
+    const fp=Math.max(0,Math.min(1,(t-T_REL)/T_FLY));                   // 비행 진행
+    const zp=ease(Math.max(0,Math.min(1,(t-T_REL+120)/(T_FLY+250))));   // 카메라 당겨오기
+    const z=1+2.6*zp, fx=TX+(150-TX)*zp, fy=TY+(138-TY)*zp;
+    c.fillStyle='#86b960'; c.fillRect(0,0,SW,SH);
+    c.save(); c.translate(fx,fy); c.scale(z,z); c.translate(-TX,-TY);
+    drawField(c);
+    const released=t>=T_REL;
+    if(t<T_REL){ drawArcher(c, ease(Math.min(1,t/T_DRAW)), false); }
+    else {
+      drawArcher(c, Math.max(0,1-(t-T_REL)/90), true);
+      const tip0={x:FACE.x+AIM_DIR.x*64, y:FACE.y+AIM_DIR.y*64};
+      if(fp<1){                                                         // 날아가는 화살(멀어질수록 작게)
+        const pe=1-Math.pow(1-fp,2.2), sc=1-0.92*pe;
+        const ax=tip0.x+(hit.x-tip0.x)*pe, ay=tip0.y+(hit.y-tip0.y)*pe-Math.sin(Math.PI*fp)*10*(1-pe*0.5);
+        const L=64*sc, dx=hit.x-ax, dy=hit.y-ay, d=Math.hypot(dx,dy)||1;
+        drawArrowShaft(c,ax-dx/d*L,ay-dy/d*L,ax,ay,Math.max(0.35,2*sc));
+      } else {                                                          // 꽂힌 화살(살짝 흔들림)
+        const k=(t-T_REL-T_FLY), wob=Math.sin(k/28)*Math.exp(-k/220)*0.8;
+        drawArrowShaft(c,hit.x-3.2+wob,hit.y+4.6,hit.x,hit.y,0.45);
+        if(k<260){ c.strokeStyle=`rgba(255,255,255,${1-k/260})`; c.lineWidth=0.5;
+          c.beginPath(); c.arc(hit.x,hit.y,1.5+k/40,0,7); c.stroke(); }
+      }
+    }
+    c.restore();
+    if(!released){ c.fillStyle='rgba(0,0,0,.35)'; c.fillRect(0,SH-26,SW,26);
+      c.fillStyle='#fff'; c.font='700 13px system-ui,sans-serif'; c.textAlign='center'; c.textBaseline='middle';
+      c.fillText(t<T_DRAW?'시위를 당기는 중…':'발사!',SW/2,SH-13); }
+    const end=T_REL+T_FLY+T_HOLD;
+    if(t>end-180){ c.fillStyle=`rgba(255,255,255,${Math.min(1,(t-(end-180))/180)})`; c.fillRect(0,0,SW,SH); }
+    return t>=end;
+  }
+  function drawShow(now){                           // 과녁 가까이: 방금 맞힌 자리 + 점수
+    const t=now-G.shot.tShow, c=beginFrame(); drawFace(c);
+    const m=G.userMarks[G.userMarks.length-1], s=m.s;
+    const pr=(t%700)/700;
+    c.strokeStyle=`rgba(253,224,71,${1-pr})`; c.lineWidth=3; c.beginPath(); c.arc(m.x,m.y,6+pr*20,0,7); c.stroke();
+    const pop=Math.min(1,t/220), sc=0.6+0.4*pop+(pop<1?0:0);
+    c.save(); c.translate(SW/2,40); c.scale(sc,sc);
+    c.font='900 34px system-ui,sans-serif'; c.textAlign='center'; c.textBaseline='middle';
+    c.lineWidth=6; c.strokeStyle='rgba(15,22,48,.85)'; const txt=s>0?`${s}점!`:'빗나감';
+    c.strokeText(txt,0,0); c.fillStyle=s>=9?'#fde047':s>=7?'#fca5a5':'#fff'; c.fillText(txt,0,0); c.restore();
+    if(t<200){ c.fillStyle=`rgba(255,255,255,${1-t/200})`; c.fillRect(0,0,SW,SH); }
+    return t>=1400;
   }
 
-  // ── 조준(준비 꾹 누르기): 처음 5초 천천히 중앙으로, 이후 5초마다 빨라지며 상하좌우 랜덤 ──
-  const AIM_BASE=2.05;                             // 기본 이동속도(레벨0) — 흔들림 세기 상향(난이도↑)
-  const CENTER_FREQ=0.10;                          // 중앙으로 향하는 빈도(↑=쉬움)
-  function beginAim(){ if(G.phase!=='ready'||G.over) return;
-    G.holdStart=performance.now();
-    const ang=Math.random()*Math.PI*2, rr=R*(0.5+Math.random()*0.42);   // 과녁 안 랜덤 위치에서 시작
-    G.reticle={ x:clamp(cx+Math.cos(ang)*rr), y:clamp(cy+Math.sin(ang)*rr) };
-    const a2=Math.random()*Math.PI*2; G.vx=Math.cos(a2)*AIM_BASE; G.vy=Math.sin(a2)*AIM_BASE;
-    G.phase='aim'; G.aiming=true; setMsg('조준 중… 손을 떼면 발사 🏹');
-    loop();
+  // ── 조준: 조준점이 저절로 흔들림 + 스틱으로 바로잡기 ──
+  const JOY_SPD=2.3;                               // 스틱 끝까지 밀었을 때 이동(px/프레임)
+  function beginAim(){ G.phase='aim';
+    const ang=Math.random()*Math.PI*2, rr=R*(0.45+Math.random()*0.35);
+    G.reticle={ x:cx+Math.cos(ang)*rr, y:cy+Math.sin(ang)*rr };
+    G.drift={x:0,y:0}; G.driftNext=0; G.aimStart=G.last=performance.now();
+    setMsg(`화살 ${G.arrow+1}/5 · 스틱으로 조준점을 가운데로 → 🏹 쏘기`); refresh(); tick();
   }
-  function loop(){ if(G.phase!=='aim'){ return; }
-    if(G.cv && !document.body.contains(G.cv)){ stopAnim(); return; }   // 화면 이탈 시 정리
-    const t=(performance.now()-G.holdStart)/1000;
-    const level=Math.floor(t/5);                                       // 5초마다 단계 상승
-    const spd=1+level*0.4;                                             // 속도 순차 가속(완화)
-    const turn=1.65;                                                  // 방향 요동 세기 — 흔들림 상향
-    G.vx+=(Math.random()-0.5)*turn; G.vy+=(Math.random()-0.5)*turn;    // 방향을 계속 요동 → 지그재그
-    if(Math.random()<0.06) G.vx=-G.vx;                                 // 가끔 급반전(뒤죽박죽)
-    if(Math.random()<0.06) G.vy=-G.vy;
-    const mag=Math.hypot(G.vx,G.vy)||1;                                // 속도 크기는 일정(방향만 요동)
-    G.vx=G.vx/mag*AIM_BASE; G.vy=G.vy/mag*AIM_BASE;
-    if(Math.random()<CENTER_FREQ){                                     // 가끔 중앙 쪽으로 방향 전환(맞히기 쉽게)
-      const a=Math.atan2(cy-G.reticle.y, cx-G.reticle.x);
-      G.vx=Math.cos(a)*AIM_BASE; G.vy=Math.sin(a)*AIM_BASE; }
-    let nx=G.reticle.x+G.vx*spd, ny=G.reticle.y+G.vy*spd;
-    const Rlim=R*0.94, dx=nx-cx, dy=ny-cy, dd=Math.hypot(dx,dy)||1;    // 과녁 경계에서 반사
-    if(dd>Rlim){ const nX=dx/dd, nY=dy/dd, dot=G.vx*nX+G.vy*nY;
-      G.vx-=2*dot*nX; G.vy-=2*dot*nY; nx=cx+nX*Rlim; ny=cy+nY*Rlim; }
-    G.reticle.x=clamp(nx); G.reticle.y=clamp(ny);
-    drawScene(); G.raf=requestAnimationFrame(loop);
+  function stepAim(now){
+    const f=Math.min(3,(now-G.last)/16.67); G.last=now;
+    const sec=(now-G.aimStart)/1000;
+    const sway=(1.0+G.level*0.06)*Math.min(2.2,1+Math.floor(sec/5)*0.3);   // 오래 버틸수록 팔이 떨림
+    if(now>=G.driftNext){ const a=Math.random()*Math.PI*2, m=sway*(0.5+Math.random()*0.5);
+      G.driftGoal={x:Math.cos(a)*m, y:Math.sin(a)*m}; G.driftNext=now+350+Math.random()*550; }
+    G.drift.x+=(G.driftGoal.x-G.drift.x)*0.07*f; G.drift.y+=(G.driftGoal.y-G.drift.y)*0.07*f;
+    let jx=G.joy.x+G.key.x, jy=G.joy.y+G.key.y; const jm=Math.hypot(jx,jy);
+    if(jm>1){ jx/=jm; jy/=jm; }
+    const tremor=0.25*sway;
+    G.reticle.x+=(G.drift.x+jx*JOY_SPD+(Math.random()-0.5)*tremor)*f;
+    G.reticle.y+=(G.drift.y+jy*JOY_SPD+(Math.random()-0.5)*tremor)*f;
+    const lim=R*1.08, dx=G.reticle.x-cx, dy=G.reticle.y-cy, d=Math.hypot(dx,dy);
+    if(d>lim){ G.reticle.x=cx+dx/d*lim; G.reticle.y=cy+dy/d*lim;      // 가장자리에서 안쪽으로 되밀기
+      G.driftGoal.x=-dx/d*sway*0.6; G.driftGoal.y=-dy/d*sway*0.6; }
   }
-  function endAim(){ if(G.phase!=='aim') return; stopAnim(); G.aiming=false; fire(G.reticle.x,G.reticle.y); }
-  function fire(x,y){ const s=scoreAt(x,y);
-    G.userMarks.push({ x:clamp(x), y:clamp(y), s }); G.userScores.push(s); G.arrow++;
-    if(G.arrow>=5){ startCpu(); }
-    else { G.phase='ready'; G.msg=`${s}점! 다음 화살(${G.arrow+1}/5) 준비`; render(); }
+  function tick(){ if(G.raf) cancelAnimationFrame(G.raf);
+    G.raf=requestAnimationFrame(function loop(now){ G.raf=null;
+      if(!alive()){ stopAnim(); return; }
+      if(G.phase==='aim'){ stepAim(now); drawAimView(); }
+      else if(G.phase==='shot'){ if(drawShot(now)){ G.phase='show'; G.shot.tShow=now;
+          const s=G.shot.s; setMsg(s>0?`${s}점!`:'빗나갔어요'); refresh(); } }
+      else if(G.phase==='show'){ if(drawShow(now)){ afterShow(); return; } }
+      else return;
+      G.raf=requestAnimationFrame(loop);
+    });
   }
+  function shoot(){ if(G.phase!=='aim'||G.over) return;
+    const x=G.reticle.x, y=G.reticle.y, s=scoreAt(x,y);
+    G.userMarks.push({ x:clampC(x), y:clampC(y), s }); G.userScores.push(s); G.arrow++;
+    G.shot={x,y,s,t0:performance.now()}; G.phase='shot'; resetJoy();
+    setMsg('🏹 발사!'); refresh(); tick();
+  }
+  function afterShow(){ if(G.arrow>=5) startCpu(); else beginAim(); }
 
   function startCpu(){ const opp=OPP[G.level-1];
-    G.phase='cpu'; G.msg=`${opp.n} 사격 중…`; render();
+    G.phase='cpu'; setMsg(`${opp.n} 사격 중…`); refresh(); drawAimView();
     let i=0;
     G.cpuTimer=setInterval(()=>{
+      if(!alive()){ stopAnim(); return; }
       if(i>=5){ stopAnim(); finishMatch(); return; }
       const m=cpuArrow(G.level); G.cpuMarks.push(m); G.cpuScores.push(m.s);
-      setMsg(`${opp.n} ${i+1}번째 화살 · ${m.s}점`); drawScene(); i++;
-    }, 430);
+      setMsg(`${opp.n} ${i+1}번째 화살 · ${m.s}점`); refresh(); drawAimView(); i++;
+    }, 520);
   }
   function finishMatch(){ const ut=sum(G.userScores), ct=sum(G.cpuScores), opp=OPP[G.level-1];
     let result = ut>ct ? 'win' : (ut<ct ? 'loss' : 'draw');
@@ -4932,11 +5080,22 @@ function startArchery(el){
     ov.querySelector('.am-no').onclick=close;
     ov.querySelector('.am-yes').onclick=()=>{ close(); onYes(); };
   }
-  function newMatch(){ G.arrow=0; G.userScores=[]; G.userMarks=[]; G.cpuScores=[]; G.cpuMarks=[];
-    G.phase='ready'; G.aiming=false; G.reticle=null; G.over=false;
-    G.msg=`${G.level}단계 · ${OPP[G.level-1].n} 국가대표와 대결! 준비를 꾹 눌러 조준`; render(); }
+  function newMatch(){ stopAnim(); G.arrow=0; G.userScores=[]; G.userMarks=[]; G.cpuScores=[]; G.cpuMarks=[];
+    G.over=false; G.phase='aim'; G.msg=''; render(); beginAim(); }
 
-  const setMsg = t => { const m=el.querySelector('.arch-msg'); if(m) m.textContent=t; };
+  const setMsg = t => { G.msg=t; const m=el.querySelector('.arch-msg'); if(m) m.textContent=t; };
+  function refresh(){                               // 다시 그리지 않고 점수·버튼 상태만 갱신(스틱 터치 유지)
+    const opp=OPP[G.level-1], ut=sum(G.userScores), ct=sum(G.cpuScores);
+    const sc=el.querySelector('.arch-sc');
+    if(sc) sc.innerHTML=`<b>${escapeHtml(uname)}</b> ${ut} <span>vs</span> ${ct} <b>${escapeHtml(opp.n)}</b>`;
+    const ar=el.querySelector('.arch-arrows');
+    if(ar) ar.textContent=`화살 ${G.arrow}/5${G.userScores.length?' · '+G.userScores.join(' '):''}`;
+    const on=G.phase==='aim';
+    const pad=el.querySelector('.arch-pad'); if(pad) pad.classList.toggle('off',!on);
+    const sb=el.querySelector('.arch-shot'); if(sb){ sb.disabled=!on;
+      sb.textContent=G.phase==='cpu'?'상대 차례':on?'🏹 쏘기':'…'; }
+  }
+  function resetJoy(){ G.joy.x=G.joy.y=0; const k=el.querySelector('.arch-knob'); if(k) k.style.transform=''; }
   const profileCard = (flag, player, country, city, age, team, sub) => `<aside class="arch-profile">
       <div class="arch-flag">${flag}</div>
       <div class="arch-name">${escapeHtml(player)}</div>
@@ -4950,15 +5109,14 @@ function startArchery(el){
     </aside>`;
 
   function render(){ const opp=OPP[G.level-1];
-    const ut=sum(G.userScores), ct=sum(G.cpuScores);
     let controls;
     if(G.phase==='result'){
-      if(G.over) controls=`<button class="arch-btn pri" data-a="restart">🏆 처음부터</button>`;
-      else if(G.result==='win') controls=`<button class="arch-btn pri" data-a="next">다음 상대 →</button>`;
-      else controls=`<button class="arch-btn" data-a="skip">다음 단계 ▶</button><button class="arch-btn pri" data-a="retry">재도전</button><button class="arch-btn" data-a="restart">처음부터</button>`;
+      if(G.over) controls=`<div class="arch-controls"><button class="arch-btn pri" data-a="restart">🏆 처음부터</button></div>`;
+      else if(G.result==='win') controls=`<div class="arch-controls"><button class="arch-btn pri" data-a="next">다음 상대 →</button></div>`;
+      else controls=`<div class="arch-controls"><button class="arch-btn" data-a="skip">다음 단계 ▶</button><button class="arch-btn pri" data-a="retry">재도전</button><button class="arch-btn" data-a="restart">처음부터</button></div>`;
     } else {
-      const dis=G.phase==='cpu'?'disabled':'';
-      controls=`<button class="arch-ready" ${dis}>${G.phase==='cpu'?'상대 사격 중…':'준비 (꾹 눌러 조준)'}</button>`;
+      controls=`<div class="arch-pad"><div class="arch-joy" aria-label="조준 스틱"><div class="arch-knob"></div></div>
+        <button class="arch-shot">🏹 쏘기</button></div>`;
     }
     el.innerHTML=`<div class="mg arch">
       <div class="arch-players">
@@ -4966,26 +5124,35 @@ function startArchery(el){
         <div class="arch-vsbadge">VS</div>
         ${profileCard(opp.f, opp.player, opp.n, opp.city, opp.age, opp.team, `${G.level}단계 / 10`)}
       </div>
-      <div class="arch-stage"><canvas class="arch-canvas" width="${SW}" height="${SH}"></canvas></div>
+      <div class="arch-stage"><canvas class="arch-canvas"></canvas></div>
       <div class="arch-hud">
-        <div class="arch-sc"><b>${escapeHtml(uname)}</b> ${ut} <span>vs</span> ${ct} <b>${escapeHtml(opp.n)}</b></div>
-        <div class="arch-arrows">화살 ${G.arrow}/5${G.userScores.length?' · '+G.userScores.join(' '):''}</div>
+        <div class="arch-sc"></div>
+        <div class="arch-arrows"></div>
         <div class="arch-msg">${escapeHtml(G.msg)}</div>
       </div>
-      <div class="arch-controls">${controls}</div>
+      ${controls}
     </div>`;
-    G.cv=el.querySelector('.arch-canvas'); G.ctx=G.cv?G.cv.getContext('2d'):null; drawScene();
-    const btn=el.querySelector('.arch-ready');
-    if(btn){
-      btn.onpointerdown=e=>{ e.preventDefault(); if(G.phase!=='ready'||G.over) return;
-        try{ btn.setPointerCapture(e.pointerId); }catch(_){} beginAim(); };
-      btn.onpointerup=()=>{ if(G.phase==='aim') endAim(); };
-      btn.onpointercancel=()=>{ if(G.phase==='aim') endAim(); };
-      btn.oncontextmenu=e=>{ e.preventDefault(); return false; };   // 길게 눌러도 인쇄/공유 메뉴 안 뜨게
-      btn.ondragstart=e=>e.preventDefault();
+    G.cv=el.querySelector('.arch-canvas'); G.dpr=Math.min(2,window.devicePixelRatio||1);
+    G.cv.width=SW*G.dpr; G.cv.height=SH*G.dpr; G.ctx=G.cv.getContext('2d');
+    G.cv.oncontextmenu=e=>{ e.preventDefault(); return false; };
+    refresh(); drawAimView();
+
+    // 스틱: 원 안을 누른 채 움직이면 그 방향으로 조준점 이동(가운데일수록 미세하게)
+    const joy=el.querySelector('.arch-joy'), knob=el.querySelector('.arch-knob');
+    if(joy){ let pid=null;
+      const move=e=>{ const r=joy.getBoundingClientRect(), rad=r.width/2-knob.offsetWidth/4;
+        let dx=e.clientX-(r.left+r.width/2), dy=e.clientY-(r.top+r.height/2); const d=Math.hypot(dx,dy);
+        if(d>rad){ dx=dx/d*rad; dy=dy/d*rad; }
+        knob.style.transform=`translate(${dx}px,${dy}px)`;
+        const m=Math.min(1,d/rad), k=m<0.08?0:Math.pow(m,1.6)/(m||1);   // 데드존 + 미세조정 곡선
+        G.joy.x=dx/rad*k; G.joy.y=dy/rad*k; };
+      joy.onpointerdown=e=>{ e.preventDefault(); pid=e.pointerId; try{ joy.setPointerCapture(pid); }catch(_){} move(e); };
+      joy.onpointermove=e=>{ if(e.pointerId===pid) move(e); };
+      joy.onpointerup=joy.onpointercancel=e=>{ if(e.pointerId===pid){ pid=null; resetJoy(); } };
+      joy.oncontextmenu=e=>{ e.preventDefault(); return false; };
     }
-    const acv=el.querySelector('.arch-canvas');
-    if(acv) acv.oncontextmenu=e=>{ e.preventDefault(); return false; };
+    const sb=el.querySelector('.arch-shot');
+    if(sb){ sb.onpointerdown=e=>{ e.preventDefault(); shoot(); }; sb.oncontextmenu=e=>{ e.preventDefault(); return false; }; }
     el.querySelectorAll('.arch-controls .arch-btn').forEach(b=> b.onclick=()=>{
       const a=b.dataset.a;
       if(a==='restart'){ archConfirm('정말 처음부터 하시겠습니까?', ()=>{ G.level=1; newMatch(); }); return; }
@@ -4993,6 +5160,17 @@ function startArchery(el){
       newMatch();
     });
   }
+
+  // 키보드(PC): 방향키/WASD = 스틱, 스페이스 = 쏘기
+  const KEYS={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1],a:[-1,0],d:[1,0],w:[0,-1],s:[0,1]};
+  const held=new Set();
+  const keyCalc=()=>{ let x=0,y=0; for(const k of held){ x+=KEYS[k][0]; y+=KEYS[k][1]; } G.key.x=x*0.6; G.key.y=y*0.6; };
+  function onKey(e){ if(!alive()){ window.removeEventListener('keydown',onKey); window.removeEventListener('keyup',onKey); return; }
+    const k=e.key.length===1?e.key.toLowerCase():e.key;
+    if(e.type==='keydown' && (k===' '||k==='Enter')){ if(G.phase==='aim'){ e.preventDefault(); shoot(); } return; }
+    if(!KEYS[k]) return; e.preventDefault();
+    if(e.type==='keydown') held.add(k); else held.delete(k); keyCalc(); }
+  window.addEventListener('keydown',onKey); window.addEventListener('keyup',onKey);
 
   newMatch();
 }
