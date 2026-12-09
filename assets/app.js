@@ -1589,7 +1589,7 @@ function runYeoubi(el, mode, startLv) {
   inp.focus();
 }
 
-// ── 미니게임: 그랑프리 (세로 스크롤 탑다운 F1) ─────────────
+// ── 미니게임: 그랑프리 (탑다운 F1 — 실제 모양 서킷, 화면이 내 차를 따라 회전) ─────────────
 // 위에서 내려다본 도트 F1. 12대 중 꼴찌에서 출발해 4바퀴 동안 추월한다.
 // 쉬움 = 가속 자동 + 핸들만 · 보통 = 가속·브레이크 직접. 기록은 모드별 최고 순위(낮을수록 좋음) + 최고 랩 타임.
 const GP_MODES = [
@@ -1647,44 +1647,106 @@ function gpAggFmt() {
   const parts = GP_MODES.map(m => { const s = getStat(m.key, u); return s && s.plays ? `${m.label} ${s.best}위` : null; }).filter(Boolean);
   return parts.length ? parts.join(' · ') : '아직 기록 없음';
 }
-// 도로 중심(세계 x, 0~200) — 한 바퀴(GP_LEN)마다 같은 모양이 되도록 주기를 바퀴 길이의 약수로
-// 레이스 단계 = 14개국 수도 코스(나라 이름 가나다순). harm: [주기 수, 휨 폭, 위상] — 단계가 오를수록 커브가 잦고 급해지며 도로가 좁아진다.
+// 레이스 단계 = 14개국 수도 코스(나라 이름 가나다순). shape: 서킷 모양(꼭짓점 다각형 p + 코너 반지름 r) — 단계가 오를수록 꺾임이 많고 헤어핀이 좁아지며 도로도 좁아진다.
 // ground: 잔디 두 줄 색 · scene: 길가 풍경 · half: 도로 반폭 · ai: AI 속도 가산
 const GP_TRACKS = [
-  { code: 'ng', country: '나이지리아', city: '아부자',      harm: [[2, 30, 0]],                         half: 48, ground: ['#9bbf5a', '#a9c968'], scene: 'savanna' },
-  { code: 'us', country: '미국',       city: '워싱턴 D.C.', harm: [[3, 34, 0], [5, 10, 1]],             half: 47, ground: ['#3f8f3a', '#4aa443'], scene: 'tree' },
-  { code: 'vn', country: '베트남',     city: '하노이',      harm: [[3, 28, 0], [8, 14, .5]],            half: 46, ground: ['#57a63c', '#66b548'], scene: 'palm' },
-  { code: 'es', country: '스페인',     city: '마드리드',    harm: [[2, 24, 0], [6, 22, 1.3]],           half: 46, ground: ['#c9b47a', '#d4c08a'], scene: 'olive' },
-  { code: 'gb', country: '영국',       city: '런던',        harm: [[4, 26, 0], [9, 16, 2]],             half: 45, ground: ['#2f6f35', '#37803d'], scene: 'tree' },
-  { code: 'il', country: '이스라엘',   city: '예루살렘',    harm: [[3, 30, 0], [7, 18, 1]],             half: 44, ground: ['#d6c9a8', '#e0d4b4'], scene: 'stone' },
-  { code: 'eg', country: '이집트',     city: '카이로',      harm: [[2, 36, 0], [11, 10, .7]],           half: 44, ground: ['#e2c27a', '#e9cc8a'], scene: 'pyramid' },
-  { code: 'in', country: '인도',       city: '뉴델리',      harm: [[5, 26, 0], [9, 18, .3]],            half: 43, ground: ['#a3b86c', '#b0c47a'], scene: 'tree' },
-  { code: 'jp', country: '일본',       city: '도쿄',        harm: [[4, 30, 0], [12, 12, 1.1]],          half: 42, ground: ['#6b8f71', '#77997c'], scene: 'building' },
-  { code: 'cn', country: '중국',       city: '베이징',      harm: [[3, 32, 0], [10, 16, 2.2]],          half: 42, ground: ['#8fa86a', '#9bb376'], scene: 'wall' },
-  { code: 'th', country: '태국',       city: '방콕',        harm: [[6, 26, 0], [13, 14, .9]],           half: 41, ground: ['#4c9a4a', '#58a656'], scene: 'palm' },
-  { code: 'tr', country: '튀르키예',   city: '앙카라',      harm: [[5, 30, 0], [11, 18, 1.6]],          half: 40, ground: ['#b8ad7a', '#c3b886'], scene: 'stone' },
-  { code: 'fr', country: '프랑스',     city: '파리',        harm: [[4, 28, 0], [14, 16, .4], [2, 8, 1]], half: 39, ground: ['#3f8f3a', '#4aa443'], scene: 'tree' },
-  { code: 'au', country: '호주',       city: '캔버라',      harm: [[6, 28, 0], [15, 16, .8], [3, 8, 2]], half: 38, ground: ['#8a9a4a', '#97a756'], scene: 'eucalyptus' },
+  { code: 'ng', country: '나이지리아', city: '아부자',      shape: { r: 230, p: [[10,62],[90,62],[96,30],[60,8],[20,10],[4,36]] }, half: 48, ground: ['#9bbf5a', '#a9c968'], scene: 'savanna' },
+  { code: 'us', country: '미국',       city: '워싱턴 D.C.', shape: { r: 170, p: [[8,64],[92,64],[92,14],[60,6],[40,24],[8,20]] }, half: 47, ground: ['#3f8f3a', '#4aa443'], scene: 'tree' },
+  { code: 'vn', country: '베트남',     city: '하노이',      shape: { r: 130, p: [[8,64],[80,64],[96,44],[80,10],[54,10],[48,30],[30,30],[22,8],[6,16]] }, half: 46, ground: ['#57a63c', '#66b548'], scene: 'palm' },
+  { code: 'es', country: '스페인',     city: '마드리드',    shape: { r: 120, p: [[6,64],[50,64],[56,60],[62,64],[80,64],[94,50],[94,30],[66,30],[60,8],[22,6],[6,30]] }, half: 46, ground: ['#c9b47a', '#d4c08a'], scene: 'olive' },
+  { code: 'gb', country: '영국',       city: '런던',        shape: { r: 105, p: [[6,64],[90,64],[96,40],[60,38],[54,28],[90,22],[88,6],[20,4],[6,24]] }, half: 45, ground: ['#2f6f35', '#37803d'], scene: 'tree' },
+  { code: 'il', country: '이스라엘',   city: '예루살렘',    shape: { r: 95, p: [[6,64],[84,64],[96,48],[76,40],[96,24],[84,6],[54,12],[44,32],[26,12],[6,14]] }, half: 44, ground: ['#d6c9a8', '#e0d4b4'], scene: 'stone' },
+  { code: 'eg', country: '이집트',     city: '카이로',      shape: { r: 90, p: [[4,64],[96,64],[96,46],[30,42],[24,32],[30,26],[96,22],[92,4],[8,4],[4,30]] }, half: 44, ground: ['#e2c27a', '#e9cc8a'], scene: 'pyramid' },
+  { code: 'in', country: '인도',       city: '뉴델리',      shape: { r: 85, p: [[6,64],[90,64],[96,50],[70,46],[62,34],[84,24],[96,8],[60,6],[46,24],[30,8],[6,10],[14,36],[4,46]] }, half: 43, ground: ['#a3b86c', '#b0c47a'], scene: 'tree' },
+  { code: 'jp', country: '일본',       city: '도쿄',        shape: { r: 78, p: [[6,66],[60,66],[70,58],[94,62],[96,40],[78,36],[78,22],[96,16],[88,2],[50,4],[44,22],[30,30],[18,18],[22,4],[4,8],[4,40]] }, half: 42, ground: ['#6b8f71', '#77997c'], scene: 'building' },
+  { code: 'cn', country: '중국',       city: '베이징',      shape: { r: 70, p: [[6,66],[92,66],[92,46],[72,46],[72,30],[92,30],[92,6],[50,6],[50,22],[30,22],[30,6],[6,6],[6,36]] }, half: 42, ground: ['#8fa86a', '#9bb376'], scene: 'wall' },
+  { code: 'th', country: '태국',       city: '방콕',        shape: { r: 70, p: [[6,66],[86,66],[96,54],[80,44],[96,34],[96,10],[74,4],[66,22],[52,30],[44,12],[20,4],[6,18],[22,34],[6,48]] }, half: 41, ground: ['#4c9a4a', '#58a656'], scene: 'palm' },
+  { code: 'tr', country: '튀르키예',   city: '앙카라',      shape: { r: 65, p: [[6,66],[66,66],[76,56],[96,60],[96,30],[78,34],[70,20],[94,12],[84,2],[46,4],[50,24],[34,36],[22,20],[28,4],[6,6],[4,40]] }, half: 40, ground: ['#b8ad7a', '#c3b886'], scene: 'stone' },
+  { code: 'fr', country: '프랑스',     city: '파리',        shape: { r: 60, p: [[6,66],[50,66],[58,58],[66,66],[96,66],[96,44],[74,48],[64,36],[88,28],[96,8],[64,4],[54,20],[40,30],[34,10],[16,4],[4,14],[18,32],[4,46]] }, half: 39, ground: ['#3f8f3a', '#4aa443'], scene: 'tree' },
+  { code: 'au', country: '호주',       city: '캔버라',      shape: { r: 58, p: [[4,66],[70,66],[96,62],[96,48],[76,50],[70,40],[94,34],[90,20],[70,24],[64,6],[40,4],[46,20],[32,34],[22,16],[6,10],[16,30],[4,46]] }, half: 38, ground: ['#8a9a4a', '#97a756'], scene: 'eucalyptus' },
   // 마지막(15단계)은 우리나라 — 가장 어려운 코스
-  { code: 'kr', country: '대한민국',   city: '서울',        harm: [[6, 30, 0], [16, 16, 1.2], [3, 8, .4]], half: 37, ground: ['#4f7f4a', '#5a8b54'], scene: 'seoul' },
+  { code: 'kr', country: '대한민국',   city: '서울',        shape: { r: 55, p: [[6,68],[60,68],[66,62],[72,68],[96,68],[96,52],[74,52],[70,40],[96,36],[96,14],[80,4],[66,18],[58,6],[38,4],[44,22],[34,36],[22,26],[26,8],[6,6],[4,28],[18,40],[4,54]] }, half: 37, ground: ['#4f7f4a', '#5a8b54'], scene: 'seoul' },
 ].map((t, i) => ({ ...t, lv: i + 1, ai: i * 0.004, flag: ([GP_ME, ...GP_NATIONS].find(n => n.code === t.code) || {}).flag || '' }));
+// 코스 모양 — 꼭짓점 다각형(격자 0~100, 아래로 갈수록 y 증가)의 모서리를 반지름 r(세계 단위)로 둥글게 깎은 닫힌 서킷.
+// 둘레를 GP_LEN 에 맞추고 GP_STEP 간격으로 표본을 뜬다. 차는 '코스 좌표'(d = 달린 거리, x = 가로 0~200·가운데 100)로 움직이고
+// 그릴 때만 실제 2D 위치로 바꾼다 — 화면은 내 차를 따라 돌아서 늘 진행 방향이 위.
+const GP_STEP = 6, GP_RUN = 18, GP_DRIFT = 16500;   // 표본 간격 · 길 가장자리~가드레일 여유 · 커브 원심력 세기
+function gpFillet(P, r) {   // 모서리마다 둥근 호, 사이는 직선. 변이 짧으면 그 모서리 반지름만 줄인다
+  const n = P.length, out = [];
+  const cs = P.map((p, i) => {
+    const a = P[(i - 1 + n) % n], b = P[(i + 1) % n];
+    const l1 = Math.hypot(p[0] - a[0], p[1] - a[1]), l2 = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    const e1 = [(p[0] - a[0]) / l1, (p[1] - a[1]) / l1], e2 = [(b[0] - p[0]) / l2, (b[1] - p[1]) / l2];
+    const th = Math.acos(Math.max(-1, Math.min(1, e1[0] * e2[0] + e1[1] * e2[1]))), dir = e1[0] * e2[1] - e1[1] * e2[0] > 0 ? 1 : -1;
+    let rr = r, t = rr * Math.tan(th / 2); const tm = Math.min(l1, l2) * 0.48; if (t > tm) { t = tm; rr = t / Math.tan(th / 2); }
+    const s = [p[0] - e1[0] * t, p[1] - e1[1] * t], f = [p[0] + e2[0] * t, p[1] + e2[1] * t], c = [s[0] - e1[1] * dir * rr, s[1] + e1[0] * dir * rr];
+    return { s, f, c, rr, th, dir, a0: Math.atan2(s[1] - c[1], s[0] - c[0]) };
+  });
+  const ds = 0.05;
+  cs.forEach((k, i) => {
+    const m = Math.max(1, Math.ceil(k.rr * k.th / ds)); for (let j = 0; j < m; j++) { const a = k.a0 + k.dir * k.th * j / m; out.push([k.c[0] + Math.cos(a) * k.rr, k.c[1] + Math.sin(a) * k.rr]); }
+    const b = cs[(i + 1) % n].s, L = Math.hypot(b[0] - k.f[0], b[1] - k.f[1]), m2 = Math.max(1, Math.ceil(L / ds));
+    for (let j = 0; j < m2; j++) out.push([k.f[0] + (b[0] - k.f[0]) * j / m2, k.f[1] + (b[1] - k.f[1]) * j / m2]);
+  });
+  return out;
+}
+function gpGeo(T) {
+  if (T._geo) return T._geo;
+  const P = T.shape.p; let sc = 25, dense, cum, per;
+  for (let it = 0; it < 6; it++) {   // 반지름은 세계 단위 — 둘레가 GP_LEN 이 되는 배율을 몇 번 되풀이해 찾는다
+    dense = gpFillet(P, T.shape.r / sc); cum = [0]; per = 0;
+    for (let i = 0; i < dense.length; i++) { const a = dense[i], b = dense[(i + 1) % dense.length]; per += Math.hypot(b[0] - a[0], b[1] - a[1]); cum.push(per); }
+    sc = GP_LEN / per;
+  }
+  const mid = [(P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2];   // 출발선 = 첫 변(직선) 가운데
+  let bi = 0, bd = 1e9; dense.forEach((q, i) => { const d = Math.hypot(q[0] - mid[0], q[1] - mid[1]); if (d < bd) { bd = d; bi = i; } });
+  const N = GP_LEN / GP_STEP, xs = new Float32Array(N), ys = new Float32Array(N), ang = new Float32Array(N), kap = new Float32Array(N);
+  for (let i = 0, j = bi; i < N; i++) {
+    const tg = (i * GP_STEP / sc + cum[bi]) % per;
+    while (!(cum[j] <= tg && tg <= cum[j + 1])) j = (j + 1) % dense.length;
+    const a = dense[j], b = dense[(j + 1) % dense.length], f = (tg - cum[j]) / (cum[j + 1] - cum[j] || 1);
+    xs[i] = (a[0] + (b[0] - a[0]) * f) * sc; ys[i] = (a[1] + (b[1] - a[1]) * f) * sc;
+  }
+  for (let i = 0; i < N; i++) { const a = (i - 1 + N) % N, b = (i + 1) % N; ang[i] = Math.atan2(ys[b] - ys[a], xs[b] - xs[a]); }
+  let turn = 0;
+  for (let i = 0; i < N; i++) { let da = ang[(i + 2) % N] - ang[(i - 2 + N) % N]; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI; kap[i] = da / (4 * GP_STEP); turn += kap[i]; }
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (let i = 0; i < N; i++) { x0 = Math.min(x0, xs[i]); x1 = Math.max(x1, xs[i]); y0 = Math.min(y0, ys[i]); y1 = Math.max(y1, ys[i]); }
+  // inSide: 코스 안쪽(잔디밭 한가운데)이 진행 방향 오른쪽(+1)인지 왼쪽(-1)인지
+  return (T._geo = { N, xs, ys, ang, kap, inSide: turn > 0 ? 1 : -1, box: [x0, y0, x1, y1] });
+}
+// 거리 d 의 표본(보간) — 위치·방향·곡률. 곡률 양수 = 오른쪽으로 꺾임
+function gpAt(G, d) {
+  const u = (((d % GP_LEN) + GP_LEN) % GP_LEN) / GP_STEP, i = Math.floor(u) % G.N, j = (i + 1) % G.N, f = u - Math.floor(u);
+  let da = G.ang[j] - G.ang[i]; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
+  return { x: G.xs[i] + (G.xs[j] - G.xs[i]) * f, y: G.ys[i] + (G.ys[j] - G.ys[i]) * f, a: G.ang[i] + da * f, k: G.kap[i] + (G.kap[j] - G.kap[i]) * f };
+}
+// 코스 좌표 → 세계 위치 (lat = 가운데에서 오른쪽으로 떨어진 거리)
+const gpPos = (G, d, lat) => { const s = gpAt(G, d); return [s.x - Math.sin(s.a) * lat, s.y + Math.cos(s.a) * lat, s.a]; };
 // 단계별 코스 요소 — 코스마다 같은 자리에 오도록 나라 코드로 씨앗을 정한 난수로 배치한다.
-//  시케인(S자 급커브): 단계마다 늘고 날카로워짐 · 좁은 구간: 4단계부터 · 기름 웅덩이: 5단계부터
+//  급커브(표지·자갈밭·타이어 방벽): 코스 모양에서 찾음 · 좁은 구간: 4단계부터 · 기름 웅덩이: 5단계부터
 function gpTrackFx(T) {
   if (T._fx) return T._fx;
   let seed = [...T.code].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) >>> 0;
   const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-  const lv = T.lv, used = { c: [], n: [], o: [] };
-  // 같은 종류끼리만 겹치지 않게 놓는다(높은 단계에선 좁은 길 안에 시케인·기름이 함께 올 수 있음)
+  const lv = T.lv, used = { n: [], o: [] }, G = gpGeo(T);
   const place = (len, kind) => { const U = used[kind]; for (let k = 0; k < 60; k++) { const d = 450 + rnd() * (GP_LEN - 900 - len); if (U.every(([a, b]) => d + len < a - 120 || d > b + 120)) { U.push([d, d + len]); return d; } } return null; };
-  const chic = [], narrow = [], oil = [];
-  const nC = Math.round(lv * 0.55), w = 280 - lv * 9, a = 12 + lv * 1.7;
-  for (let i = 0; i < nC; i++) { const d = place(w * 4, 'c'); if (d != null) chic.push({ d: d + w, a: (i % 2 ? -1 : 1) * a, w }); }
+  const narrow = [], oil = [], corners = [];
   const nN = lv >= 4 ? Math.floor((lv - 1) / 3) : 0;
   for (let i = 0; i < nN; i++) { const len = 600 + rnd() * 400, d = place(len, 'n'); if (d != null) narrow.push({ d, len, dw: 6 + lv * 0.55 }); }
   const nO = lv >= 5 ? lv - 4 : 0;
   for (let i = 0; i < nO; i++) { const d = place(60, 'o'); if (d != null) oil.push({ d: d + 30, o: (rnd() * 2 - 1) * (T.half - 14), r: 9 }); }
-  return (T._fx = { chic, narrow, oil });
+  // 커브 구간 찾기 — 곡률이 1/400 넘는 곳(연석), 그중 1/170 넘으면 급커브(표지·자갈밭)
+  { const N = G.N, K = 1 / 400; let i0 = 0; while (Math.abs(G.kap[i0]) > K) i0 = (i0 + 1) % N;
+    let cur = null;
+    for (let s = 1; s <= N; s++) { const i = (i0 + s) % N, k = G.kap[i];
+      if (Math.abs(k) > K && (!cur || Math.sign(k) === cur.dir)) { if (!cur) cur = { a: (i0 + s) * GP_STEP, b: 0, dir: Math.sign(k), kmax: 0 }; cur.b = (i0 + s) * GP_STEP; cur.kmax = Math.max(cur.kmax, Math.abs(k)); }
+      else if (cur) { corners.push(cur); cur = Math.abs(k) > K ? { a: (i0 + s) * GP_STEP, b: (i0 + s) * GP_STEP, dir: Math.sign(k), kmax: Math.abs(k) } : null; } }
+    if (cur) corners.push(cur);
+    corners.forEach(c => { c.a %= GP_LEN; c.b %= GP_LEN; if (c.b < c.a) c.b += GP_LEN; c.sharp = c.kmax > 1 / 170; c.hair = c.kmax > 1 / 100; }); }
+  // 자갈밭 — 급커브 바깥(표본마다 +1 오른쪽 · -1 왼쪽 · 0 없음). 그리기(gpPaths)와 같은 범위
+  const gravel = new Int8Array(G.N);
+  for (const c of corners) if (c.sharp) for (let d = c.a - 30; d < c.b + 60; d += GP_STEP) gravel[Math.floor((((d % GP_LEN) + GP_LEN) % GP_LEN) / GP_STEP) % G.N] = -c.dir;
+  return (T._fx = { narrow, oil, corners, gravel });
 }
 const gpWrap = (m) => { m %= GP_LEN; if (m > GP_LEN / 2) m -= GP_LEN; if (m < -GP_LEN / 2) m += GP_LEN; return m; };
 function gpHalf(d, T) {
@@ -1692,13 +1754,102 @@ function gpHalf(d, T) {
   for (const n of fx.narrow) { const x = m - n.d; if (x > -150 && x < n.len + 150) h -= n.dw * Math.min(1, Math.max(0, Math.min(x + 150, n.len + 150 - x) / 150)); }
   return h;
 }
-const gpCenter = (d, T, amp) => {
-  const u = d / GP_LEN * Math.PI * 2; let o = 0; for (const [k, a, p] of T.harm) o += a * Math.sin(k * u + p);
-  const fx = gpTrackFx(T), m = ((d % GP_LEN) + GP_LEN) % GP_LEN;
-  for (const c of fx.chic) { const x1 = gpWrap(m - c.d) / c.w, x2 = gpWrap(m - c.d - 2.2 * c.w) / c.w; o += c.a * (Math.exp(-x1 * x1) - Math.exp(-x2 * x2)); }
-  const h = gpHalf(d, T), c = 100 + amp * o;
-  return Math.max(h + 6, Math.min(200 - h - 6, c));
-};
+// 길가 구조물 배치(세계 좌표) — 관중석·피트 건물·관제탑·광고 현수막·타이어 방벽·육교·호수·주차장·텐트·헬기장·잔디 아트·나라 풍경
+// 모든 물체는 코스 어디서든(다른 쪽 길까지 포함) 가드레일 밖에 오도록 '길까지 거리'를 재서 놓는다.
+function gpLayout(T) {
+  if (T._lay) return T._lay;
+  const G = gpGeo(T), FX = gpTrackFx(T), N = G.N, half = d => gpHalf(d, T);
+  let seed = [...T.code].reduce((a, c) => a * 17 + c.charCodeAt(0), 3) >>> 0;
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  // 길까지 거리(가장자리 기준) — 표본을 120 칸 격자에 담아 가까운 칸만 본다
+  const CELL = 120, grid = new Map(), key = (a, b) => a * 100003 + b;
+  for (let i = 0; i < N; i += 2) { const k = key(Math.floor(G.xs[i] / CELL), Math.floor(G.ys[i] / CELL)); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); }
+  const clear = (x, y) => { const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL); let m = 400;
+    for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) { const L = grid.get(key(cx + a, cy + b)); if (L) for (const i of L) m = Math.min(m, Math.hypot(G.xs[i] - x, G.ys[i] - y) - half(i * GP_STEP)); }
+    return m; };
+  const objs = [], over = [], RAIL = GP_RUN + 2;
+  const free = (x, y, r) => objs.every(o => Math.hypot(o.x - x, o.y - y) > o.rad + r);
+  // side: +1 오른쪽, -1 왼쪽 · gap: 가드레일 밖으로 띄울 거리 · rad: 차지하는 반지름 · depth: 길 쪽에서 본 깊이
+  const put = (type, d, side, gap, rad, extra) => {
+    const h = half(d), [x, y, a] = gpPos(G, d, side * (h + RAIL + gap));
+    if (clear(x, y) < Math.max(4, RAIL + gap - 3)) return null;            // 다른 쪽 길이 제 길보다 가까우면 안 됨
+    const [bx, by] = gpPos(G, d, side * (h + RAIL + gap + rad)); if (clear(bx, by) < RAIL + 4) return null;   // 뒤쪽이 다른 길에 걸치면 안 됨
+    if (!free(x, y, rad)) return null;
+    const o = { type, x, y, a, side, rad, seed: Math.floor(rnd() * 1e6), ...extra }; objs.push(o); return o;
+  };
+  const out = -G.inSide, inn = G.inSide;
+  // 출발 직선 — 바깥쪽에 관중석, 안쪽에 피트 건물과 관제탑
+  let sA = 0, sB = 0; while (sA > -1500 && Math.abs(gpAt(G, sA - 30).k) < 1 / 900) sA -= 30; while (sB < 1500 && Math.abs(gpAt(G, sB + 30).k) < 1 / 900) sB += 30;
+  for (let d = sA + 70; d < sB - 70; d += 128) put('stand', d, out, 16, 64, { len: 120, deep: 30 });
+  put('tower', 60, inn, 70, 22, {});
+  for (let d = sA + 60; d < sB - 60; d += 70) put('pit', d, inn, 14, 34, { len: 66, deep: 26, team: Math.floor(rnd() * 99) });
+  // 급커브 — 바깥에 자갈밭(그리기에서)·타이어 방벽·작은 관중석, 앞에는 화살표 표지(헤어핀은 3·2·1 제동 표지)
+  for (const c of FX.corners) {
+    if (!c.sharp) continue; const o = -c.dir, mid = (c.a + c.b) / 2;
+    for (let d = c.a - 20; d <= c.b + 40; d += 26) put('tyre', d, o, 2, 10, {});
+    if (rnd() < 0.7) put('stand', mid, o, 40, 54, { len: 96, deep: 26 });
+    if (c.hair) [3, 2, 1].forEach(n => put('board', c.a - 40 - n * 55, o, -12, 6, { n }));
+    else put('sign', c.a - 120, o, -10, 7, { dir: c.dir });
+  }
+  // 직선 가드레일에 광고 현수막
+  for (let d = 200; d < GP_LEN - 100; d += 170) { const s = (Math.floor(d / 170) % 2) ? 1 : -1; if (Math.abs(gpAt(G, d).k) < 1 / 600) put('ad', d, s, 4, 36, { len: 64, txt: GP_ADS[Math.floor(rnd() * GP_ADS.length)] }); }
+  // 육교(차 위로 지나감) — 출발선에서 먼 직선 2곳
+  let nb = 0;
+  for (let t = 0; t < 40 && nb < 2; t++) { const d = 900 + rnd() * (GP_LEN - 1800); if (Math.abs(gpAt(G, d).k) > 1 / 900 || Math.abs(gpAt(G, d + 60).k) > 1 / 900 || over.some(b => Math.abs(gpWrap(b.d - d)) < 1200)) continue;
+    const [x, y, a] = gpPos(G, d, 0); over.push({ type: 'bridge', d, x, y, a, span: half(d) + RAIL + 14, txt: GP_ADS[Math.floor(rnd() * GP_ADS.length)] }); nb++; }
+  // 넓은 빈터에 큰 구조물 — 호수·주차장·텐트·헬기장·잔디 아트
+  const [bx0, by0, bx1, by1] = G.box, big = [['lake', 90], ['park', 70], ['emblem', 62], ['tent', 46], ['heli', 34], ['lake', 70], ['emblem', 62], ['park', 60], ['tent', 46], ['emblem', 62]];
+  for (const [type, rad] of big) for (let t = 0; t < 80; t++) {
+    const x = bx0 - 150 + rnd() * (bx1 - bx0 + 300), y = by0 - 150 + rnd() * (by1 - by0 + 300);
+    if (clear(x, y) > RAIL + rad + 20 && free(x, y, rad + 10)) { objs.push({ type, x, y, a: Math.floor(rnd() * 4) * Math.PI / 2 + (type === 'lake' ? rnd() : 0), rad, seed: Math.floor(rnd() * 1e6) }); break; }
+  }
+  // 나라 풍경 — 길을 따라 양쪽 바깥에 촘촘히(겹치면 건너뜀)
+  for (let d = 0; d < GP_LEN; d += 46) for (const s of [-1, 1]) if (rnd() < 0.75) put('scene', d + rnd() * 30, s, 14 + rnd() * 90, 12, {});
+  for (let k = 0; k < 140; k++) { const x = bx0 - 200 + rnd() * (bx1 - bx0 + 400), y = by0 - 200 + rnd() * (by1 - by0 + 400); if (clear(x, y) > RAIL + 14 && free(x, y, 12)) objs.push({ type: 'scene', x, y, a: 0, rad: 12, seed: Math.floor(rnd() * 1e6) }); }
+  // 큰 것을 먼저(아래에) 그리도록
+  const order = { lake: 0, park: 1, emblem: 1, heli: 2, scene: 3, tent: 4, pit: 5, tower: 6, stand: 6, ad: 7, tyre: 8, sign: 8, board: 8 };
+  objs.sort((a, b) => order[a.type] - order[b.type]);
+  return (T._lay = { objs, over });
+}
+// 코스 바닥 그림(세계 좌표 Path2D) — 도로·연석·자갈밭·가드레일·가장자리 선
+function gpPaths(T) {
+  if (T._paths) return T._paths;
+  const G = gpGeo(T), FX = gpTrackFx(T), N = G.N, half = d => gpHalf(d, T), RL = GP_RUN + 2;
+  const road = new Path2D(), L = [], R = [];
+  for (let i = 0; i < N; i++) { const d = i * GP_STEP, h = half(d); L.push(gpPos(G, d, -h)); R.push(gpPos(G, d, h)); }
+  L.forEach((p, i) => i ? road.lineTo(p[0], p[1]) : road.moveTo(p[0], p[1])); road.closePath();
+  R.forEach((p, i) => i ? road.lineTo(p[0], p[1]) : road.moveTo(p[0], p[1])); road.closePath();   // 두 고리를 evenodd 로 채우면 길만 남는다
+  const edge = new Path2D(); for (const s of [-1, 1]) { for (let i = 0; i <= N; i++) { const d = (i % N) * GP_STEP, p = gpPos(G, d, s * (half(d) - 2.5)); i ? edge.lineTo(p[0], p[1]) : edge.moveTo(p[0], p[1]); } }
+  // 연석 — 커브 구간 양쪽 가장자리에 12 간격으로 빨강·흰 줄
+  const kerbA = new Path2D(), kerbB = new Path2D(), gravel = new Path2D();
+  const quad = (P, d0, d1, l0, l1) => { const a = gpPos(G, d0, l0), b = gpPos(G, d1, l0), c = gpPos(G, d1, l1), e = gpPos(G, d0, l1); P.moveTo(a[0], a[1]); P.lineTo(b[0], b[1]); P.lineTo(c[0], c[1]); P.lineTo(e[0], e[1]); P.closePath(); };
+  for (const c of FX.corners) {
+    for (let d = c.a - 24; d < c.b + 24; d += 12) for (const s of [-1, 1]) { const h0 = half(d), h1 = half(d + 12); quad(Math.floor(d / 12) % 2 ? kerbA : kerbB, d, d + 12, s * (h0 - 1), s * (h1 + 5)); }
+    if (c.sharp) { const s = -c.dir; for (let d = c.a - 30; d < c.b + 60; d += GP_STEP) quad(gravel, d, d + GP_STEP + 0.5, s * (half(d) + 5), s * (half(d) + GP_RUN)); }
+  }
+  // 가드레일 — 안쪽이 급히 꺾이는 곳(오프셋이 꼬이는 곳)은 끊는다
+  const rail = new Path2D();
+  for (const s of [-1, 1]) { let on = false;
+    for (let i = 0; i <= N; i++) { const d = (i % N) * GP_STEP, k = G.kap[i % N], off = half(d) + RL;
+      if (s * k > 0 && Math.abs(k) * off > 0.7) { on = false; continue; }
+      const p = gpPos(G, d, s * off); on ? rail.lineTo(p[0], p[1]) : rail.moveTo(p[0], p[1]); on = true; } }
+  // 출발 그리드 칸
+  const grid = new Path2D();
+  for (let i = 0; i < 12; i++) { const d = 300 - i * 26 - 6, lat = (i % 2 ? 1 : -1) * Math.min(16, T.half - 14);
+    const a = gpPos(G, d + 14, lat - 8), b = gpPos(G, d + 14, lat + 8), c = gpPos(G, d + 10, lat + 8), e = gpPos(G, d + 10, lat - 8);
+    grid.moveTo(a[0], a[1]); grid.lineTo(b[0], b[1]); grid.lineTo(c[0], c[1]); grid.lineTo(e[0], e[1]); grid.closePath(); }
+  return (T._paths = { road, edge, kerbA, kerbB, gravel, rail, grid });
+}
+// 코스 윤곽 그림(코스 선택·미니맵) — 노란 선 + 출발점. cars: [{d, color, me}]
+function gpOutline(g, T, x, y, w, h, opt) {
+  const G = gpGeo(T), [x0, y0, x1, y1] = G.box, s = Math.min(w / (x1 - x0), h / (y1 - y0)) * 0.86;
+  const ox = x + (w - (x1 - x0) * s) / 2 - x0 * s, oy = y + (h - (y1 - y0) * s) / 2 - y0 * s;
+  g.beginPath(); for (let i = 0; i <= G.N; i += 3) { const j = i % G.N; i ? g.lineTo(ox + G.xs[j] * s, oy + G.ys[j] * s) : g.moveTo(ox + G.xs[j] * s, oy + G.ys[j] * s); } g.closePath();
+  g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = (opt && opt.lw || 3) + 2; g.stroke();
+  g.strokeStyle = '#fde047'; g.lineWidth = opt && opt.lw || 3; g.stroke();
+  const st = gpAt(G, 14); g.fillStyle = '#ef4444'; g.fillRect(ox + st.x * s - 2, oy + st.y * s - 2, 4, 4);
+  return (d) => { const p = gpAt(G, d); return [ox + p.x * s, oy + p.y * s]; };
+}
 // 단계 열림 — 바로 앞 단계를 3위 안에 들면 다음 단계가 열린다(사용자별, 기기 간 동기화되는 기록 키 gp_unlock.best)
 const gpUnlocked = () => { const s = getStat('gp_unlock'); return Math.max(1, (s && s.best) || 1); };
 function gpSetUnlocked(n) {
@@ -1733,7 +1884,7 @@ function startGrandprix(el, mi) {
       <div class="omok-levels">
         ${GP_MODES.map((m, i) => `<button data-i="${i}">${m.label}<small>${m.desc} · ${escapeHtml(gpFmt(getStat(m.key)))}</small></button>`).join('')}
       </div>
-      <div class="sd-help">폰: 화면 아래 ◀ ▶ 로 핸들, 보통은 오른쪽 가속·브레이크.<br>PC: ← → 핸들, ↑ 가속, ↓ 브레이크.<br>잔디로 나가면 느려지고, 부딪히면 속도가 떨어져요.</div>
+      <div class="sd-help">폰: 화면 아래 ◀ ▶ 로 핸들, 보통은 오른쪽 가속·브레이크.<br>PC: ← → 핸들, ↑ 가속, ↓ 브레이크.<br>커브를 빨리 돌면 바깥으로 밀려요 — 미리 속도를 줄이세요. 잔디로 나가면 느려지고, 가드레일·다른 차에 부딪히면 속도가 떨어져요.</div>
     </div>`;
     el.querySelectorAll('[data-i]').forEach(b => b.onclick = () => startGrandprix(el, +b.dataset.i));
     return;
@@ -1741,11 +1892,14 @@ function startGrandprix(el, mi) {
   const M = GP_MODES[mi], open = gpUnlocked();
   el.innerHTML = `<div class="mg omok-pick">
     <div class="mg-msg">🏁 코스 선택 <small class="gp-mode-tag">${M.label}</small></div>
-    <div class="sd-help">세계 14개국 수도를 돌고 마지막 15단계는 🇰🇷 서울 · 단계가 오를수록 S자 급커브(⟩⟨ 표지)·좁은 길·기름 웅덩이가 늘고 상대 차도 영리해져요.<br>바로 앞 단계에서 <b>3위 안</b>에 들면 다음 단계가 열려요. (${open}/${GP_TRACKS.length} 열림)</div>
+    <div class="sd-help">세계 14개국 수도를 돌고 마지막 15단계는 🇰🇷 서울 · 코스마다 모양이 달라요. 단계가 오를수록 급커브·헤어핀(노란 화살표·3·2·1 표지)·좁은 길·기름 웅덩이가 늘고 상대 차도 영리해져요.<br>바로 앞 단계에서 <b>3위 안</b>에 들면 다음 단계가 열려요. (${open}/${GP_TRACKS.length} 열림)</div>
     <div class="gp-tracks">${GP_TRACKS.map(t => `<button data-lv="${t.lv}" ${t.lv > open ? 'disabled' : ''}>
-      <span class="gp-lv">${t.lv}</span><span class="gp-fl">${t.flag}</span><b>${escapeHtml(t.city)}</b><small>${escapeHtml(t.country)}${t.lv > open ? ' · 🔒' : ''}</small></button>`).join('')}</div>
+      <canvas class="gp-th" data-th="${t.lv}"></canvas><span class="gp-lv">${t.lv}</span><span class="gp-fl">${t.flag}</span><b>${escapeHtml(t.city)}</b><small>${escapeHtml(t.country)}${t.lv > open ? ' · 🔒' : ''}</small></button>`).join('')}</div>
   </div>`;
   el.querySelectorAll('[data-lv]').forEach(b => b.onclick = () => runGrandprix(el, M, GP_TRACKS[+b.dataset.lv - 1], mi));
+  // 코스 윤곽 그림(파란 바탕에 노란 선)
+  el.querySelectorAll('.gp-th').forEach(cv => { const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1); cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+    const g = cv.getContext('2d'); g.scale(dpr, dpr); g.fillStyle = '#1e3a8a'; g.fillRect(0, 0, r.width, r.height); gpOutline(g, GP_TRACKS[+cv.dataset.th - 1], 0, 0, r.width, r.height, { lw: 2.5 }); });
 }
 let gpRunning = null;
 // 코스별 길가 풍경(세계 좌표 SC 배율) — 단순한 실루엣
@@ -1931,11 +2085,14 @@ function gpPodiumAnim(cv, top3) {
 }
 function runGrandprix(el, M, T, mi) {
   T = T || GP_TRACKS[0];
-  const HALF = T.half, cen = d => gpCenter(d, T, M.amp), half = d => gpHalf(d, T), FX = gpTrackFx(T);
+  const HALF = T.half, cen = () => 100, half = d => gpHalf(d, T), FX = gpTrackFx(T), G = gpGeo(T), LAY = gpLayout(T), PATHS = gpPaths(T);
+  // 커브를 버틸 수 있는 속도 — 원심력(GP_DRIFT·곡률·속도²)이 grip(초당 가로로 버티는 힘)과 같아지는 속도. 쉬움은 원심력이 약하다(amp)
+  const vCorn = (k, grip) => k < 1e-5 ? GP_VMAX : GP_VMAX * Math.sqrt(grip / (GP_DRIFT * M.amp * k));
   // AI 실력(0~1) — 단계가 오를수록 코너를 미리 보고, 덜 실수하고, 추월·막기가 영리해진다. 쉬움 모드는 한 단계 낮춤
   const SK = Math.max(0, Math.min(1, (T.lv - 1) / 14 - (M.auto ? 0.2 : 0)));
   const oilAt = (d, x) => { const m = ((d % GP_LEN) + GP_LEN) % GP_LEN; return FX.oil.find(o => Math.abs(gpWrap(m - o.d)) < o.r * 1.4 && Math.abs(x - (cen(d) + o.o)) < o.r); };
-  const curvMax = (d, look) => { let k = 0; for (let s = 20; s <= look; s += 30) k = Math.max(k, Math.abs(curv(d + s))); return k; };
+  const inGravel = (d, x) => { const s = FX.gravel[Math.floor((((d % GP_LEN) + GP_LEN) % GP_LEN) / GP_STEP) % G.N]; return s !== 0 && Math.sign(x - 100) === s; };
+  const curvMax = (d, look) => { let k = 0; for (let s = 0; s <= look; s += 12) k = Math.max(k, Math.abs(curv(d + s))); return k; };
   el.innerHTML = `<div class="mg gp">
     <canvas id="gpCv"></canvas>
     <div class="gp-pad ${M.auto ? 'easy' : 'normal'}">
@@ -1968,6 +2125,7 @@ function runGrandprix(el, M, T, mi) {
   const keys = { L: false, R: false, A: false, B: false };
   const st = { t: -3, lapStart: 0, lap: 0, best: null, last: null, over: false, bump: 0, finishOrder: [] };
   const startD = P.d;
+  if (window.__gpTest) window.__gpTest({ P, cars, st, keys, G, T });   // 시험 페이지(gptest.html)용
   // 입력: 키보드 + 화면 버튼(누르고 있는 동안)
   const kmap = { ArrowLeft: 'L', ArrowRight: 'R', ArrowUp: 'A', ArrowDown: 'B', a: 'L', d: 'R', w: 'A', s: 'B' };
   const kd = e => { const k = kmap[e.key]; if (k) { keys[k] = true; e.preventDefault(); } };
@@ -1978,7 +2136,7 @@ function runGrandprix(el, M, T, mi) {
     const off = e => { e.preventDefault(); keys[b.dataset.k] = false; b.classList.remove('on'); };
     b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointerleave', off); b.addEventListener('pointercancel', off);
   });
-  const curv = d => (cen(d + 40) - cen(d - 40)) / 80;   // 커브 정도(가로 변화/세로)
+  const curv = d => gpAt(G, d).k;   // 곡률(양수 = 오른쪽으로 꺾임)
   const rank = () => cars.slice().sort((a, b) => b.d - a.d).indexOf(P) + 1;
   const beep = (f, dur, type) => { try { if (!sfxEnabled()) return; const c = sfxCtx(); if (!c) return; const o = c.createOscillator(), gg = c.createGain(), t = c.currentTime;
     o.type = type || 'square'; o.frequency.setValueAtTime(f, t); gg.gain.setValueAtTime(0.07, t); gg.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(gg).connect(sfx.master); o.start(t); o.stop(t + dur + 0.02); } catch {} };
@@ -1988,30 +2146,35 @@ function runGrandprix(el, M, T, mi) {
     if (st.t < 0) { const n = Math.ceil(-st.t); if (n !== lastCount) { lastCount = n; beep(440, 0.15); } return; }
     if (lastCount !== 0) { lastCount = 0; beep(880, 0.35); st.lapStart = st.t; }
     // 플레이어
-    const cP = cen(P.d), off = Math.abs(P.x - cP) > half(P.d) - 5;
-    const vcap = off ? GP_VMAX * 0.38 : P.vmax;
-    if (M.auto) { const target = vcap * (1 - Math.min(0.45, curvMax(P.d, 180) * 1.2)); P.v += Math.sign(target - P.v) * Math.min(Math.abs(target - P.v), (target > P.v ? 120 : 200) * dt); }
+    const cP = cen(P.d), off = Math.abs(P.x - cP) > half(P.d) - 5, grav = off && inGravel(P.d, P.x);
+    const vcap = grav ? GP_VMAX * 0.2 : off ? GP_VMAX * 0.38 : P.vmax;
+    if (grav && !st.gravOn) { st.gravT = st.t; if (navigator.vibrate) try { navigator.vibrate([20, 30, 20, 30, 20]); } catch {} } st.gravOn = grav;
+    if (M.auto) { const target = Math.min(vcap, vCorn(curvMax(P.d, 220), M.steer * 0.9)); P.v += Math.sign(target - P.v) * Math.min(Math.abs(target - P.v), (target > P.v ? 120 : grav ? 420 : 200) * dt); }
     else {
       if (keys.A) P.v += 115 * dt; else P.v -= 38 * dt;
       if (keys.B) P.v -= 270 * dt;
-      if (P.v > vcap) P.v -= (off ? 260 : 60) * dt;
+      if (P.v > vcap) P.v -= (grav ? 420 : off ? 260 : 60) * dt;
     }
     P.v = Math.max(0, Math.min(P.vmax, P.v));
     const steer = (keys.R ? 1 : 0) - (keys.L ? 1 : 0);
     P.x += steer * M.steer * Math.min(1, 0.35 + P.v / GP_VMAX) * dt;
+    // 원심력 — 커브 바깥으로 밀린다(빠를수록 제곱으로 세짐). 핸들로 버티거나 미리 속도를 줄여야 한다
+    P.x -= GP_DRIFT * M.amp * curv(P.d) * (P.v / GP_VMAX) ** 2 * dt;
+    P.steerV = steer;
     // 기름 웅덩이 — 밟으면 잠깐 미끄러지며 감속
     // 밟는 순간 속도가 절반으로 뚝 떨어지고, 미끄러지는 0.8초 동안은 다시 속도를 내지 못한다
     if (oilAt(P.d, P.x) && !(P.slipT > 0)) { P.slipT = 0.8; P.slipDir = Math.random() < 0.5 ? -1 : 1; P.v *= 0.5; st.oilT = st.t; beep(200, 0.3, 'triangle'); if (navigator.vibrate) try { navigator.vibrate([30, 40, 30]); } catch {} }
     if (P.slipT > 0) { P.slipT -= dt; P.x += P.slipDir * 46 * dt; P.v = Math.min(P.v, GP_VMAX * 0.45); }
-    P.x = Math.max(4, Math.min(196, P.x));
+    // 가드레일 — 길 가장자리 밖 GP_RUN 에서 막히고 속도가 깎인다
+    { const wl = half(P.d) + GP_RUN - 4, lat = P.x - 100; if (Math.abs(lat) > wl) { P.x = 100 + Math.sign(lat) * wl; if (st.t - (st.wallT || -9) > 0.35) { P.v *= 0.72; st.wallT = st.t; st.bump = st.t; beep(90, 0.2, 'sawtooth'); if (navigator.vibrate) try { navigator.vibrate(50); } catch {} } } }
     P.d += P.v * dt;
     // AI — 실력(SK)에 따라: 코너를 얼마나 앞서 보고 감속하는지, 줄을 얼마나 빨리 따라가는지, 실수·추월·막기
     for (const c of cars) {
       if (!c.ai) continue;
       const look = 60 + 150 * SK, hw = half(c.d), lim = hw - 12;
-      let target = c.vmax * (1 - Math.min(0.5, curvMax(c.d, look) * (1.5 - 0.8 * SK)));
+      let target = Math.min(c.vmax, vCorn(curvMax(c.d, look), M.steer * (0.55 + 0.55 * SK)));
       const offR = Math.abs(c.x - cen(c.d)) > hw - 5;
-      if (offR) target = Math.min(target, GP_VMAX * 0.38);
+      if (offR) target = Math.min(target, GP_VMAX * (inGravel(c.d, c.x) ? 0.2 : 0.38));
       c.v += Math.sign(target - c.v) * Math.min(Math.abs(target - c.v), (target > c.v ? 80 + 40 * SK : 170) * dt);
       c.cool = (c.cool || 0) - dt; c.wobT = (c.wobT || 0) - dt;
       // 추월: 앞차가 막으면 옆 줄로 (실력이 높을수록 빨리 판단)
@@ -2077,103 +2240,118 @@ function runGrandprix(el, M, T, mi) {
     const nb = box.querySelector('#gpNext'); if (nb) nb.onclick = go(() => runGrandprix(el, M, next, mi));
     box.querySelector('#gpBack').onclick = go(() => startGrandprix(el, mi));
   };
-  // ── 그리기 ──
+  // ── 그리기 ── 화면은 내 차를 따라 돌아서 진행 방향이 늘 위. 세계 좌표(1 = 화면 SC px)로 그린다
+  const cam = { a: null };
+  const angLerp = (a, b, t) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * t; };
+  const TEAM = ['#dc2626', '#2563eb', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2', '#db2777', '#111827'];
+  const CROWD = ['#ef4444', '#f8fafc', '#facc15', '#3b82f6', '#22c55e', '#f97316', '#a855f7', '#111827', '#fda4af'];
+  // 구조물 하나 — (o.x, o.y)로 옮기고, 길 방향으로 돌려서 +y 가 길에서 먼 쪽이 되게 그린다
+  const drawObj = (o) => {
+    g.save(); g.translate(o.x, o.y); g.rotate(o.a + (o.side < 0 ? Math.PI : 0));
+    const R = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+    const txt = (t, x, y, size, col, rot) => { g.save(); g.translate(x, y); if (rot) g.rotate(rot); g.fillStyle = col; g.font = `900 ${size}px system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, 0, 0); g.restore(); };
+    switch (o.type) {
+      case 'stand': {   // 관중석 — 지붕 그림자, 계단식 좌석에 알록달록 관중
+        const L = o.len, D = o.deep; R('rgba(0,0,0,.25)', -L / 2 + 3, -D / 2 + 3, L, D); R('#cbd5e1', -L / 2, -D / 2, L, D);
+        for (let r = 0; r < 4; r++) { R(r % 2 ? '#94a3b8' : '#a3aebf', -L / 2 + 2, -D / 2 + 3 + r * 6, L - 4, 6);
+          for (let x = -L / 2 + 4; x < L / 2 - 3; x += 3.6) { const h = (o.seed + r * 131 + Math.round(x * 7)) % 97; if (h < 80) { g.fillStyle = CROWD[h % CROWD.length]; g.beginPath(); g.arc(x, -D / 2 + 6 + r * 6, 1.3, 0, 6.283); g.fill(); } } }
+        R('#475569', -L / 2, D / 2 - 4, L, 4); R('#f8fafc', -L / 2, -D / 2, L, 1.6); break; }
+      case 'pit': {   // 피트 차고 — 팀 색 문, 지붕
+        const L = o.len, D = o.deep; R('rgba(0,0,0,.25)', -L / 2 + 3, -D / 2 + 3, L, D); R('#e5e7eb', -L / 2, -D / 2, L, D); R('#cbd5e1', -L / 2, -D / 2 + 9, L, D - 9);
+        for (let k = 0; k < 4; k++) { const x = -L / 2 + 2 + k * (L - 4) / 4; R(TEAM[(o.team + k) % TEAM.length], x + 1, -D / 2, (L - 4) / 4 - 2, 8); R('rgba(255,255,255,.55)', x + 1, -D / 2 + 1, (L - 4) / 4 - 2, 1); }
+        txt('PIT', 0, 4, 7, '#64748b', 0); break; }
+      case 'tower': {   // 관제탑 — 둥근 유리 꼭대기 + 도시 이름
+        g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.arc(4, 4, 20, 0, 6.283); g.fill();
+        g.fillStyle = '#e2e8f0'; g.beginPath(); g.arc(0, 0, 20, 0, 6.283); g.fill(); g.fillStyle = '#0ea5e9'; g.beginPath(); g.arc(0, 0, 15, 0, 6.283); g.fill();
+        g.fillStyle = '#f8fafc'; g.beginPath(); g.arc(0, 0, 10, 0, 6.283); g.fill(); gpFlag(g, T.code, -6, -4, 12, 8); break; }
+      case 'ad': {   // 가드레일에 단 광고 현수막
+        const L = o.len; R(['#1d4ed8', '#b91c1c', '#f59e0b', '#0f766e'][o.seed % 4], -L / 2, -3, L, 7); R('#fff', -L / 2, -3, L, 1);
+        txt(o.txt, 0, 0.6, 5, '#fff', o.side < 0 ? Math.PI : 0); break; }
+      case 'tyre': {   // 타이어 방벽 — 빨강·흰 타이어 고리
+        for (let k = -1; k <= 1; k++) for (let r = 0; r < 2; r++) { g.strokeStyle = (k + r + o.seed) % 2 ? '#ef4444' : '#f1f5f9'; g.lineWidth = 1.6; g.fillStyle = '#1f2937'; g.beginPath(); g.arc(k * 6, -2 + r * 6, 2.6, 0, 6.283); g.fill(); g.stroke(); } break; }
+      case 'sign': {   // 급커브 화살표 표지
+        R('#111827', -6, -5, 12, 10); R('#facc15', -5, -4, 10, 8); txt(o.dir > 0 ? '»' : '«', 0, 0, 9, '#111', o.side > 0 ? Math.PI / 2 : -Math.PI / 2); break; }
+      case 'board': {   // 헤어핀 앞 3·2·1 제동 표지
+        R('#111827', -5, -5, 10, 10); R('#f8fafc', -4, -4, 8, 8); for (let k = 0; k < o.n; k++) R('#dc2626', -3 + k * 2.4, -2.5, 1.4, 5); break; }
+      case 'tent': {   // 손님 천막 — 위에서 본 뾰족 지붕 3동
+        for (let k = -1; k <= 1; k++) { const x = k * 26; R('rgba(0,0,0,.2)', x - 10, -8, 24, 24); R('#f8fafc', x - 12, -10, 24, 24); g.strokeStyle = '#cbd5e1'; g.lineWidth = 1; g.beginPath(); g.moveTo(x - 12, -10); g.lineTo(x + 12, 14); g.moveTo(x + 12, -10); g.lineTo(x - 12, 14); g.stroke(); R(TEAM[(o.seed + k + 1) % TEAM.length], x - 12, -10, 24, 2); } break; }
+      case 'heli': { g.fillStyle = '#475569'; g.beginPath(); g.arc(0, 0, 26, 0, 6.283); g.fill(); g.strokeStyle = '#facc15'; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, 20, 0, 6.283); g.stroke(); txt('H', 0, 1, 24, '#fff', 0); break; }
+      case 'lake': {   // 호수 — 물결 줄과 작은 보트
+        g.fillStyle = '#c2b280'; g.beginPath(); g.ellipse(0, 0, o.rad + 4, o.rad * 0.62 + 4, 0, 0, 6.283); g.fill();
+        g.fillStyle = '#3b82f6'; g.beginPath(); g.ellipse(0, 0, o.rad, o.rad * 0.62, 0, 0, 6.283); g.fill();
+        g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1.2; for (let k = -2; k <= 2; k++) { g.beginPath(); g.moveTo(-o.rad * 0.5 + k * 9, k * 9); g.lineTo(-o.rad * 0.3 + k * 9, k * 9); g.stroke(); }
+        R('#f8fafc', o.rad * 0.2, -4, 9, 4); R('#ef4444', o.rad * 0.2 + 3, -6, 2, 2); break; }
+      case 'park': {   // 주차장 — 흰 칸에 알록달록 차
+        const w = o.rad * 1.6, h = o.rad * 1.1; R('#6b7280', -w / 2, -h / 2, w, h); g.strokeStyle = '#e5e7eb'; g.lineWidth = 0.8;
+        for (let r = 0; r < 3; r++) for (let x = -w / 2 + 3; x < w / 2 - 8; x += 9) { const y = -h / 2 + 4 + r * (h - 8) / 3; g.strokeRect(x, y, 8, (h - 8) / 3 - 3); if ((o.seed + r * 7 + Math.round(x)) % 5) R(CROWD[(o.seed + r + Math.round(x)) % CROWD.length], x + 1.5, y + 2, 5, (h - 8) / 3 - 7); } break; }
+      case 'emblem': { const EM = gpEmblem(T.code), E = o.rad * 1.5; g.imageSmoothingEnabled = true; g.globalAlpha = 0.13; g.drawImage(EM.dark, -E / 2 + 1.2, -E / 2 + 1.2, E, E); g.globalAlpha = 0.24; g.drawImage(EM.lite, -E / 2, -E / 2, E, E); g.globalAlpha = 1; g.imageSmoothingEnabled = false; break; }
+      case 'scene': g.restore(); gpScene(g, T.scene, o.x, o.y, 1, o.seed % 997); return;
+    }
+    g.restore();
+  };
+  // 위에 걸친 것(차 위로 지나감) — 육교·출발 게이트
+  const drawOver = () => {
+    for (const b of LAY.over) { g.save(); g.translate(b.x, b.y); g.rotate(b.a);
+      g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(-4, -b.span + 6, 18, b.span * 2);
+      g.fillStyle = '#334155'; g.fillRect(-9, -b.span, 18, b.span * 2); g.fillStyle = '#64748b'; g.fillRect(-9, -b.span, 3, b.span * 2); g.fillRect(6, -b.span, 3, b.span * 2);
+      g.fillStyle = '#1e293b'; g.fillRect(-12, -b.span - 6, 24, 8); g.fillRect(-12, b.span - 2, 24, 8);
+      g.rotate(Math.PI / 2); g.fillStyle = '#fde047'; g.font = '900 8px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(b.txt, 0, 0.5); g.restore(); }
+    { const [x, y, a] = gpPos(G, startD + 27, 0), sp = half(startD) + GP_RUN + 6;   // 출발 게이트 — 내 차(맨 뒤)와 바로 앞 차 사이 g.save(); g.translate(x, y); g.rotate(a);
+      g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(-2, -sp + 5, 12, sp * 2);
+      g.fillStyle = 'rgba(15,23,42,.92)'; g.fillRect(-6, -sp, 12, sp * 2);
+      for (let k = 0; k < 5; k++) { const on = st.t < 0 ? k < Math.min(5, Math.floor((st.t + 3) / 0.6) + 1) : false; g.fillStyle = on ? '#ef4444' : st.t >= 0 && st.t < 1.2 ? '#22c55e' : '#334155'; g.beginPath(); g.arc(-2, -12 + k * 6, 2.2, 0, 6.283); g.fill(); }
+      g.rotate(Math.PI / 2); g.fillStyle = '#fde047'; g.font = '900 5.5px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(T.city + ' 그랑프리', -(sp + 15) / 2, 2.5); g.fillText(T.flag + ' ' + T.city, (sp + 15) / 2, 2.5); g.restore(); }
+  };
+  let mini = null;
   const draw = () => {
-    const pY = H * 0.74, toY = d => pY - (d - P.d) * SC, toX = x => x * SC;
-    const dAt = y => P.d + (pY - y) / SC;
-    // 잔디(줄무늬)
-    for (let y = 0; y < H; y += 6) {
-      const d = dAt(y), band = ((Math.floor(d / 90) % 2) + 2) % 2;   // 출발선 뒤(음수 거리)도 0·1
-      g.fillStyle = T.ground[band]; g.fillRect(0, y, W, 6);
-      const cx = cen(d), hw = half(d), l = toX(cx - hw), r = toX(cx + hw);
-      g.fillStyle = '#5b5f66'; g.fillRect(l, y, r - l, 6);
-      const kerb = Math.floor(d / 22) % 2 ? '#ef4444' : '#f8fafc';
-      g.fillStyle = kerb; g.fillRect(l - 4 * SC, y, 4 * SC, 6); g.fillRect(r, y, 4 * SC, 6);
-      // 결승선(체크무늬)
-      const m = ((d - startD) % GP_LEN + GP_LEN) % GP_LEN;
-      if (m < 10) { const cs = 6 * SC; for (let x = l, i = 0; x < r; x += cs, i++) { g.fillStyle = (i + Math.floor(m / 5)) % 2 ? '#111' : '#fff'; g.fillRect(x, y, cs, 6); } }
-    }
-    // 잔디 아트 — 480마다 한 칸, 좌우 번갈아(자리가 모자라면 반대편). 도로·연석에서 8 이상 띄우고 들어갈 크기만
-    { const EM = gpEmblem(T.code), k0 = Math.floor((dAt(H) - 120) / 480) - 1, k1 = Math.ceil((dAt(0) - 120) / 480) + 1;
-      g.save(); g.imageSmoothingEnabled = true;
-      for (let k = k0; k <= k1; k++) {
-        const d = 120 + k * 480; let lo = 200, hi = 0;   // 엠블럼 높이만큼 도로가 차지하는 가장 왼쪽·오른쪽
-        for (let s = -36; s <= 36; s += 12) { const c = cen(d + s), h = half(d + s); lo = Math.min(lo, c - h); hi = Math.max(hi, c + h); }
-        const zones = [[2, lo - 8], [hi + 8, 198]], pick = (k & 1) ? [1, 0] : [0, 1];
-        for (const z of pick) {
-          const [a, b] = zones[z], E = Math.min(58, (b - a) * 0.86); if (E < 26) continue;
-          const x = toX((a + b) / 2 - E / 2), y = toY(d) - E * SC / 2, sz = E * SC;
-          g.globalAlpha = 0.13; g.drawImage(EM.dark, x + 1.2 * SC, y + 1.2 * SC, sz, sz);
-          g.globalAlpha = 0.22; g.drawImage(EM.lite, x, y, sz, sz);
-          break;
-        }
-      }
-      g.restore(); }
-    // 길가 광고판·관중석·나무 — 거리마다 같은 자리에 고정
-    const d0 = Math.floor(dAt(H) / 240) * 240, d1 = dAt(0);
-    for (let d = d0; d < d1; d += 240) {
-      const idx = Math.round(d / 240), y = toY(d), cx = cen(d);
-      for (const side of [-1, 1]) {
-        const h = (idx * 7 + (side > 0 ? 3 : 0)) % 8;
-        const x = side < 0 ? toX(cx - half(d) - 16) : toX(cx + half(d) + 10);
-        if (h < 3) {   // 광고판(가상 브랜드)
-          g.save(); g.translate(x + 3 * SC, y); g.fillStyle = ['#1d4ed8', '#b91c1c', '#f59e0b'][h]; g.fillRect(-3 * SC, -32 * SC, 6 * SC, 64 * SC);
-          g.rotate(side < 0 ? -Math.PI / 2 : Math.PI / 2); g.fillStyle = '#fff'; g.font = `bold ${Math.max(8, 3.6 * SC)}px system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-          g.fillText(GP_ADS[(idx + (side > 0 ? 4 : 0)) % GP_ADS.length], 0, 0); g.restore();
-        } else if (h === 3) {   // 도시 표지판 — 국기 + 도시 이름
-          g.save(); g.translate(x + 3 * SC, y); g.fillStyle = '#f8fafc'; g.fillRect(-3.5 * SC, -34 * SC, 7 * SC, 68 * SC);
-          gpFlag(g, T.code, -3 * SC, -33 * SC, 6 * SC, 9 * SC);
-          g.rotate(side < 0 ? -Math.PI / 2 : Math.PI / 2); g.fillStyle = '#0f172a'; g.font = `900 ${Math.max(8, 3.6 * SC)}px system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-          g.fillText(T.city, side < 0 ? -6 * SC : 6 * SC, 0); g.restore();
-        } else gpScene(g, T.scene, x + (side < 0 ? -4 : 8) * SC, y, SC, idx + h);
-      }
-    }
-    // 기름 웅덩이·시케인 경고 표지 — 화면에 보이는 바퀴 범위만
-    { const lapA = Math.floor(dAt(H) / GP_LEN) - 1, lapB = Math.floor(dAt(0) / GP_LEN) + 1;
-      for (let L = lapA; L <= lapB; L++) {
-        for (const o of FX.oil) { const d = L * GP_LEN + o.d, y = toY(d); if (y < -30 || y > H + 30) continue;
-          g.fillStyle = 'rgba(17,24,39,.85)'; g.beginPath(); g.ellipse(toX(cen(d) + o.o), y, o.r * SC, o.r * 0.7 * SC, 0, 0, Math.PI * 2); g.fill();
-          g.fillStyle = 'rgba(147,51,234,.35)'; g.beginPath(); g.ellipse(toX(cen(d) + o.o) - 2 * SC, y - 1 * SC, o.r * .5 * SC, o.r * .3 * SC, 0, 0, Math.PI * 2); g.fill(); }
-        for (const ch of FX.chic) { const d = L * GP_LEN + ch.d - 2.2 * ch.w, y = toY(d); if (y < -30 || y > H + 30) continue;
-          const cx = cen(d), xs = ch.a > 0 ? toX(cx + half(d) + 8) : toX(cx - half(d) - 16);
-          g.fillStyle = '#facc15'; g.fillRect(xs, y - 8 * SC, 8 * SC, 16 * SC); g.fillStyle = '#111'; g.font = `900 ${Math.max(9, 4.4 * SC)}px system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-          g.fillText(ch.a > 0 ? '⟩' : '⟨', xs + 4 * SC, y - 3 * SC); g.fillText(ch.a > 0 ? '⟨' : '⟩', xs + 4 * SC, y + 4 * SC); }
-      } }
-    // 출발선 위 아치 — 코스 이름
-    { const m0 = startD + Math.ceil((dAt(H) - startD) / GP_LEN) * GP_LEN; const ya = toY(m0) - 14 * SC; if (ya > -20 && ya < H) { const cx = cen(m0); g.fillStyle = 'rgba(15,23,42,.85)'; g.fillRect(toX(cx - half(m0) - 6), ya - 6 * SC, toX(2 * half(m0) + 12), 10 * SC); g.fillStyle = '#fde047'; g.font = `900 ${Math.max(10, 4.6 * SC)}px system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(`${T.flag} ${T.city} 그랑프리`, toX(cx), ya - 1 * SC); } }
-    // 차
+    const pY = H * 0.7, me = gpAt(G, P.d), ahead = gpAt(G, P.d + 30);
+    cam.a = cam.a == null ? ahead.a : angLerp(cam.a, ahead.a, 0.12);
+    const RV = Math.hypot(W, H) / SC;   // 화면에 보이는 세계 반경(넉넉히)
+    g.save();
+    g.fillStyle = T.ground[0]; g.fillRect(0, 0, W, H);
+    g.translate(W / 2, pY); g.scale(SC, SC); g.rotate(-Math.PI / 2 - cam.a); g.translate(-me.x, -me.y);
+    // 잔디 깎은 줄무늬(세계에 고정 — 돌 때 함께 돈다)
+    g.fillStyle = T.ground[1]; for (let x = Math.floor((me.x - RV) / 80) * 80; x < me.x + RV; x += 80) g.fillRect(x, me.y - RV, 40, RV * 2);
+    const near = o => Math.abs(o.x - me.x) < RV + o.rad && Math.abs(o.y - me.y) < RV + o.rad;
+    for (const o of LAY.objs) if ((o.type === 'lake' || o.type === 'park' || o.type === 'emblem' || o.type === 'heli') && near(o)) drawObj(o);
+    // 바닥: 자갈밭 → 도로 → 가장자리 선 → 연석 → 출발 그리드·결승선
+    g.fillStyle = '#d9c38c'; g.fill(PATHS.gravel);
+    g.fillStyle = '#5b5f66'; g.fill(PATHS.road, 'evenodd');
+    g.strokeStyle = 'rgba(241,245,249,.75)'; g.lineWidth = 1.2; g.stroke(PATHS.edge);
+    g.fillStyle = '#ef4444'; g.fill(PATHS.kerbA); g.fillStyle = '#f8fafc'; g.fill(PATHS.kerbB);
+    g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1; g.stroke(PATHS.grid);
+    { const [x, y, a] = gpPos(G, startD, 0), h = half(startD); g.save(); g.translate(x, y); g.rotate(a);
+      for (let yy = -h, i = 0; yy < h; yy += 4, i++) for (let c = 0; c < 2; c++) { g.fillStyle = (i + c) % 2 ? '#111' : '#fff'; g.fillRect(-4 + c * 4, yy, 4, Math.min(4, h - yy)); } g.restore(); }
+    // 기름 웅덩이
+    for (const o of FX.oil) { const [x, y] = gpPos(G, o.d, o.o); g.fillStyle = 'rgba(17,24,39,.85)'; g.beginPath(); g.ellipse(x, y, o.r, o.r * 0.7, 0, 0, 6.283); g.fill();
+      g.fillStyle = 'rgba(147,51,234,.35)'; g.beginPath(); g.ellipse(x - 2, y - 1, o.r * .5, o.r * .3, 0, 0, 6.283); g.fill(); }
+    // 가드레일 — 회색 띠 + 기둥 점
+    g.lineJoin = 'round'; g.strokeStyle = '#6b7280'; g.lineWidth = 3.4; g.stroke(PATHS.rail);
+    g.strokeStyle = '#e5e7eb'; g.lineWidth = 1.6; g.stroke(PATHS.rail);
+    g.setLineDash([1.2, 7]); g.strokeStyle = '#374151'; g.lineWidth = 3.6; g.stroke(PATHS.rail); g.setLineDash([]);
+    for (const o of LAY.objs) if (o.type !== 'lake' && o.type !== 'park' && o.type !== 'emblem' && o.type !== 'heli' && near(o)) drawObj(o);
+    // 차 — 진행 방향으로 돌리고, 핸들을 꺾으면 살짝 기운다
     for (const c of cars) {
-      const y = toY(c.d); if (y < -40 || y > H + 40) continue;
-      const sp = sprites[c.nat.code]; const w = 14 * SC, h = 24 * SC;
-      g.drawImage(sp, toX(c.x) - w / 2, y - h / 2, w, h);
+      const lat = c.x - 100;
+      const [x, y, a] = gpPos(G, c.d, lat), dx = c.px == null ? 0 : c.x - c.px; c.px = c.x;
+      c.yaw = (c.yaw || 0) * 0.8 + Math.max(-0.35, Math.min(0.35, dx * 0.25)) * 0.2;
+      g.save(); g.translate(x, y); g.rotate(a + Math.PI / 2 + c.yaw); g.drawImage(sprites[c.nat.code], -7, -12, 14, 24); g.restore();
     }
+    drawOver();
+    g.restore();
     // 내 차 표시
-    const px = toX(P.x), py = toY(P.d);
+    const [wx, wy] = gpPos(G, P.d, P.x - 100), rr = -Math.PI / 2 - cam.a, vx = wx - me.x, vy = wy - me.y;
+    const px = W / 2 + (vx * Math.cos(rr) - vy * Math.sin(rr)) * SC, py = pY + (vx * Math.sin(rr) + vy * Math.cos(rr)) * SC;
     g.fillStyle = 'rgba(15,23,42,.75)'; g.font = `bold ${Math.max(10, 4.2 * SC)}px system-ui,sans-serif`; g.textAlign = 'right'; g.textBaseline = 'middle';
     const lw = g.measureText('나 ▶').width + 8; g.fillRect(px - 9 * SC - lw, py - 7, lw, 14); g.fillStyle = '#fff'; g.fillText('나 ▶', px - 9 * SC - 4, py);
-    // 진행 막대 — 출발(아래)부터 결승(위)까지 전체 레이스(4바퀴) 위에 모든 차를 점으로
-    {
-      const bx = W - 16, top = 54, bot = H - 14, len = bot - top, total = GP_LAPS * GP_LEN;
-      g.fillStyle = 'rgba(15,23,42,.55)'; g.beginPath(); g.roundRect(bx - 7, top - 8, 14, len + 16, 7); g.fill();
-      g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(bx - 1.5, top, 3, len);
-      g.font = `700 ${Math.max(9, W * 0.024)}px system-ui,sans-serif`; g.textAlign = 'right'; g.textBaseline = 'middle';
-      for (let k = 0; k <= GP_LAPS; k++) {                       // 바퀴 눈금
-        const y = bot - len * k / GP_LAPS;
-        g.fillStyle = k === GP_LAPS ? '#facc15' : 'rgba(255,255,255,.8)'; g.fillRect(bx - 6, y - 1, 12, 2);
-        g.fillStyle = 'rgba(255,255,255,.85)'; g.fillText(k === GP_LAPS ? '🏁' : k === 0 ? '출발' : String(k), bx - 9, y);
-      }
-      const prog = c => Math.max(0, Math.min(1, (c.d - startD) / total));
-      for (const c of cars) {                                     // AI 먼저, 내 차는 맨 위에
-        if (c === P) continue;
-        const y = bot - len * prog(c);
-        g.fillStyle = c.nat.color; g.beginPath(); g.arc(bx, y, 3.6, 0, Math.PI * 2); g.fill();
-        g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 1; g.stroke();
-      }
-      const yP = bot - len * prog(P);
-      g.fillStyle = '#ef4444'; g.beginPath(); g.arc(bx, yP, 5.5, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke();
-      g.fillStyle = '#fff'; g.textAlign = 'right'; g.fillText('나', bx - 9, yP);
-    }
+    // 미니맵 — 오른쪽 위, 코스 윤곽 위에 모든 차를 점으로(내 차는 빨강 큰 점)
+    { const mw = Math.round(Math.min(W * 0.36, 150)), mh = Math.round(mw * 0.72), mx = W - mw - 6, my = 50;
+      if (!mini || mini.w !== mw) { const c = document.createElement('canvas'), dpr = Math.min(2, devicePixelRatio || 1); c.width = mw * dpr; c.height = mh * dpr; const gg = c.getContext('2d'); gg.scale(dpr, dpr);
+        gg.fillStyle = 'rgba(15,23,42,.55)'; gg.beginPath(); gg.roundRect(0, 0, mw, mh, 8); gg.fill(); const map = gpOutline(gg, T, 4, 4, mw - 8, mh - 8, { lw: 2.2 }); mini = { w: mw, c, map }; }
+      g.drawImage(mini.c, mx, my, mw, mh);
+      for (const c of cars) { if (c === P) continue; const [x, y] = mini.map(c.d); g.fillStyle = c.nat.color; g.beginPath(); g.arc(mx + x, my + y, 2.6, 0, 6.283); g.fill(); g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 1; g.stroke(); }
+      const [x, y] = mini.map(P.d); g.fillStyle = '#ef4444'; g.beginPath(); g.arc(mx + x, my + y, 4.2, 0, 6.283); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.stroke(); }
     // HUD
     const pos = rank();
     g.textBaseline = 'top'; g.textAlign = 'left'; g.fillStyle = 'rgba(15,23,42,.55)'; g.fillRect(0, 0, W, 44);
@@ -2188,6 +2366,7 @@ function runGrandprix(el, M, T, mi) {
       const n = Math.ceil(-st.t); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 ${Math.round(W * 0.22)}px system-ui,sans-serif`;
       g.fillStyle = st.t < 0 ? '#ef4444' : '#22c55e'; g.fillText(st.t < 0 ? String(n) : 'GO!', W / 2, H * 0.38);
     }
+    if (st.gravOn && st.t > 0) { g.fillStyle = `rgba(180,140,60,${0.12 + 0.08 * Math.sin(st.t * 40)})`; g.fillRect(0, 0, W, H); }
     if (st.t - st.bump < 0.25 && st.t > 0) { g.fillStyle = 'rgba(239,68,68,.18)'; g.fillRect(0, 0, W, H); }
     if (st.oilT != null && st.t - st.oilT < 0.9) {   // 기름 밟음 알림
       g.fillStyle = 'rgba(88,28,135,.22)'; g.fillRect(0, 0, W, H);
