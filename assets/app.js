@@ -4873,19 +4873,32 @@ function startArchery(el){
   // ── 멀리서 본 장면: 선수 왼쪽 뒤(어깨 너머)에서 본 모습 + 멀리 한 줄로 선 과녁들 ──
   const TX=232, TY=150, TR=7;                      // 내 과녁 위치·반지름(세상 좌표)
   const ROW=[190,211,232,253,274,295,316];         // 같은 줄에 선 과녁들(TX가 내 것)
-  const FACE={x:104,y:168};                        // 당긴 손(턱 밑 앵커) = 오늬 자리
-  const AIM_DIR=(()=>{ const dx=TX-FACE.x, dy=TY-FACE.y, d=Math.hypot(dx,dy); return {x:dx/d,y:dy/d}; })();
-  const BOWH={x:FACE.x+AIM_DIR.x*40, y:FACE.y+AIM_DIR.y*40};   // 활 쥔 손(원근으로 얼굴 가까이 보임)
-  const ARROW_L=54;                                // 화살 길이(오늬→촉)
-  const SH_R={x:46,y:184}, SH_L={x:100,y:192};     // 당기는 팔 어깨(카메라 쪽) / 활 팔 어깨(과녁 쪽)
-  const UP_L=25, FORE_L=82;                        // 당기는 팔 위팔(카메라로 향해 짧아 보임)·아래팔
-  const HEAD={x:86,y:132};
+  // 선수 뼈대(3차원): x·y는 화면 기준 px, z는 깊이(음수=카메라 쪽). 뼈 길이를 지키며 원근 투영 → 팔꿈치·어깨가 자연스럽게 따라 움직임
+  const PCX=90, PCY=185, PF=320;
+  const v3=(x,y,z)=>({x,y,z}), add3=(a,b)=>v3(a.x+b.x,a.y+b.y,a.z+b.z), sub3=(a,b)=>v3(a.x-b.x,a.y-b.y,a.z-b.z);
+  const mul3=(a,k)=>v3(a.x*k,a.y*k,a.z*k), dot3=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z, len3=a=>Math.sqrt(dot3(a,a));
+  const lerp3=(a,b,k)=>add3(a,mul3(sub3(b,a),k));
+  const pj=p=>{ const s=PF/(PF+p.z); return {x:PCX+(p.x-PCX)*s, y:PCY+(p.y-PCY)*s, s}; };
+  function ik3(S,H,L1,L2,pole){                    // 두 마디 팔: 팔꿈치는 pole 쪽으로 굽음
+    const D=sub3(H,S), d0=len3(D)||1, dir=mul3(D,1/d0);
+    const d=Math.max(Math.abs(L1-L2)+0.5, Math.min(L1+L2-0.5,d0));
+    const a=(L1*L1-L2*L2+d*d)/(2*d), h=Math.sqrt(Math.max(0,L1*L1-a*a));
+    let pp=sub3(pole,mul3(dir,dot3(pole,dir))); pp=mul3(pp,1/(len3(pp)||1));
+    return add3(add3(S,mul3(dir,a)),mul3(pp,h)); }
+  const SH_R0=v3(57,192,-12), SH_L0=v3(111,190,12);   // 당기는 팔 어깨(카메라 쪽) / 활 팔 어깨(과녁 쪽)
+  const ANCH=v3(104,167,4);                        // 턱 밑 앵커(당긴 손)
+  const PRE=v3(131,157,8);                         // 들어 올린 뒤 당기기 시작하는 손 자리(팔꿈치 높이 듦)
+  const FOLLOW=v3(95,173,-26);                     // 놓은 뒤 손이 턱선 따라 목 뒤로 빠진 자리
+  const BOWH3=v3(150,164,18);                      // 활 쥔 손
+  const UP_L=44, FORE_L=84;                        // 위팔(카메라로 향해 짧아 보임)·아래팔(손 포함)
+  const POLE=v3(-0.7,-0.1,-1);                     // 팔꿈치는 몸 뒤(카메라 쪽)·약간 위로
+  const FACE=(()=>{ const p=pj(ANCH); return {x:p.x,y:p.y}; })();
+  const BOWH=(()=>{ const p=pj(BOWH3); return {x:p.x,y:p.y}; })();
+  const REST={x:BOWH.x-1, y:BOWH.y-4};             // 화살 받침(손잡이 위)
+  const AIM_DIR=(()=>{ const dx=REST.x-FACE.x, dy=REST.y-FACE.y, d=Math.hypot(dx,dy); return {x:dx/d,y:dy/d}; })();
+  const ARROW_L=Math.hypot(REST.x-FACE.x,REST.y-FACE.y)+9;   // 화살 길이(오늬→촉, 촉이 활 앞으로 살짝 나옴)
+  const HEAD={x:87,y:136};
   const lerpP=(a,b,k)=>({x:a.x+(b.x-a.x)*k, y:a.y+(b.y-a.y)*k});
-  function elbowIK(S,H,L1,L2){                     // 팔꿈치는 몸 뒤(왼쪽) 어깨 높이로
-    let dx=H.x-S.x, dy=H.y-S.y, d=Math.hypot(dx,dy)||1;
-    d=Math.max(Math.abs(L1-L2)+0.01, Math.min(L1+L2-0.01, d));
-    const A=Math.acos(Math.max(-1,Math.min(1,(L1*L1+d*d-L2*L2)/(2*L1*d)))), ang=Math.atan2(dy,dx)-A;
-    return {x:S.x+Math.cos(ang)*L1, y:S.y+Math.sin(ang)*L1}; }
   let farTarget=null, forest=null;                 // 작게 그린 뒤 크게 늘려 흐리게(블러 대용, 모든 브라우저 OK)
   function makeFarTarget(){ const n=20, off=document.createElement('canvas'); off.width=off.height=n;
     const o=off.getContext('2d'), h=n/2;
@@ -4955,85 +4968,135 @@ function startArchery(el){
     c.fillStyle='#cbd5e1'; c.beginPath(); c.arc(x2,y2,w*0.8,0,7); c.fill();  // 촉
     c.restore();
   }
-  function limb(c,pts,w,col,shade){                // 옷소매·팔: 그늘색 테두리 + 본색
-    c.lineCap='round'; c.lineJoin='round';
-    c.strokeStyle=shade; c.lineWidth=w+2.4; c.beginPath(); c.moveTo(pts[0].x,pts[0].y); for(const p of pts.slice(1)) c.lineTo(p.x,p.y); c.stroke();
-    c.strokeStyle=col; c.lineWidth=w; c.beginPath(); c.moveTo(pts[0].x,pts[0].y-0.6); for(const p of pts.slice(1)) c.lineTo(p.x,p.y-0.6); c.stroke();
+  // 관절마다 굵기가 다른 둥근 원뿔(근육 모양) — pts: [{x,y,r}], 조각마다 따로 칠해 겹침 구멍 없음
+  function fillCaps(c,pts){
+    for(const P of pts){ c.beginPath(); c.arc(P.x,P.y,P.r,0,7); c.fill(); }
+    for(let i=0;i<pts.length-1;i++){ const A=pts[i], B=pts[i+1], d=Math.hypot(B.x-A.x,B.y-A.y);
+      if(d<=Math.abs(A.r-B.r)+0.01) continue;
+      const th=Math.atan2(B.y-A.y,B.x-A.x), ph=Math.acos((A.r-B.r)/d);
+      c.beginPath();
+      c.moveTo(A.x+A.r*Math.cos(th+ph),A.y+A.r*Math.sin(th+ph)); c.lineTo(B.x+B.r*Math.cos(th+ph),B.y+B.r*Math.sin(th+ph));
+      c.lineTo(B.x+B.r*Math.cos(th-ph),B.y+B.r*Math.sin(th-ph)); c.lineTo(A.x+A.r*Math.cos(th-ph),A.y+A.r*Math.sin(th-ph));
+      c.closePath(); c.fill(); }
   }
-  function drawArcher(c,draw,released){            // draw: 0~1 당긴 정도(쏜 뒤엔 시위가 돌아가는 정도)
-    const sk='#f0c39a', skD='#d39e74', shirt='#f8fafc', shD='#c9d0da';
-    const rest={x:BOWH.x-AIM_DIR.x*7, y:BOWH.y-AIM_DIR.y*7};           // 시위가 쉬는 자리(활 손잡이 바로 뒤)
-    const nock=released ? lerpP(rest,FACE,draw) : lerpP(rest,FACE,0.45+0.55*draw);   // 처음엔 반쯤 당긴 채 들어올림
-    const fullE=elbowIK(SH_R,FACE,UP_L,FORE_L);
-    let hand, elbow;
-    if(!released){ hand=nock; elbow=lerpP({x:40,y:181},fullE,draw); }   // 당길수록 팔꿈치가 어깨 높이로 몸 뒤까지
-    else { const k=1-draw;                           // 놓은 뒤: 손이 턱선 따라 뒤로 빠짐(팔로스루)
-      hand={x:FACE.x-16*k, y:FACE.y+5*k}; elbow={x:fullE.x-7*k, y:fullE.y+1*k}; }
-    // 목 + 몸통(등) — 흰 경기복, 아래쪽 빨강·남색 사선 무늬
-    c.fillStyle=skD; c.beginPath(); c.moveTo(HEAD.x-9,HEAD.y+14); c.lineTo(HEAD.x+12,HEAD.y+16); c.lineTo(HEAD.x+16,HEAD.y+62); c.lineTo(HEAD.x-14,HEAD.y+64); c.closePath(); c.fill();
+  function shapeLimb(c,pts,col,edge,hi){           // 테두리 → 본색 → 위쪽 빛
+    c.fillStyle=edge; fillCaps(c,pts.map(p=>({x:p.x,y:p.y,r:p.r+1.1})));
+    c.fillStyle=col; fillCaps(c,pts);
+    if(hi){ c.fillStyle=hi; fillCaps(c,pts.map(p=>({x:p.x-p.r*0.18,y:p.y-p.r*0.38,r:p.r*0.5}))); }
+  }
+  const P3=(p,r)=>{ const q=pj(p); return {x:q.x,y:q.y,r:r*q.s}; };
+  // draw: 0~1 당긴 정도(1 넘으면 버티며 살짝 더 벌림) / rt: 놓은 뒤 지난 ms(-1=아직)
+  function drawArcher(c,draw,rt){
+    const sk='#f0c39a', skD='#c99470', shirt='#f8fafc', shE='#aab4c2', shHi='rgba(255,255,255,.9)';
+    const rel=rt>=0;
+    const ft=rel ? 1-Math.exp(-rt/70)*Math.cos(Math.min(rt,400)/95) : 0;  // 팔로스루(빠르게 갔다가 살짝 되돌아와 멈춤)
+    const dr=rel?1:Math.min(1,draw), over=rel?1:Math.max(0,draw-1)/0.04;
+    // 어깨: 당길수록 견갑골이 등 쪽으로 모이며(카메라 쪽) 살짝 내려앉음, 놓으면 더 뒤로
+    const SR=add3(SH_R0, v3(1*dr-1*ft, 1*dr+1.5*ft, -4*dr-0.8*over-5*ft));
+    const SL=add3(SH_L0, v3(0.6*ft, 0, 0));
+    // 당기는 손 경로: 들어 올린 자리 → (살짝 위로 호를 그리며) 턱 밑 → 버티기 → 놓으면 턱선 따라 뒤로
+    let H=lerp3(PRE,ANCH,dr); H=add3(H,v3(0,-6*Math.sin(Math.PI*dr)*(1-dr*0.3),0));
+    if(!rel) H=add3(H,v3(-1.4*over,0.2*over,-1*over));
+    else H=lerp3(ANCH,FOLLOW,ft);
+    const E=rel ? add3(ik3(SR,ANCH,UP_L,FORE_L,POLE), v3(-8*ft,7*ft,-5*ft))   // 놓은 뒤 팔꿈치는 뒤로 돌며 살짝 내려감
+                : ik3(SR,H,UP_L,FORE_L,POLE);
+    const W=lerp3(E,H,0.86);                          // 손목
+    // 활 팔(곧게, 팔꿈치는 바깥으로 살짝 돌려 폄)
+    const BE=add3(lerp3(SL,BOWH3,0.5),v3(0,1.6,-2)), BW=lerp3(SL,BOWH3,0.9);
+    const pSR=pj(SR), pSL=pj(SL), pE=pj(E), pH=pj(H);
+    // ── 목 ──
+    c.fillStyle=skD; c.beginPath(); c.moveTo(HEAD.x-8,HEAD.y+12); c.lineTo(HEAD.x+11,HEAD.y+14);
+    c.lineTo(HEAD.x+13,HEAD.y+48); c.lineTo(HEAD.x-11,HEAD.y+48); c.closePath(); c.fill();
+    // ── 몸통(등): 승모근 → 어깨 → 넓은등근으로 좁아지는 허리 ──
+    const N={x:HEAD.x+2,y:HEAD.y+42};
     c.save(); c.beginPath();
-    c.moveTo(26,320); c.quadraticCurveTo(16,250,22,212); c.quadraticCurveTo(28,184,52,180);
-    c.quadraticCurveTo(78,178,98,185); c.quadraticCurveTo(116,190,122,210); c.quadraticCurveTo(126,260,128,320); c.closePath();
-    const tg=c.createLinearGradient(16,0,134,0); tg.addColorStop(0,'#dde2e8'); tg.addColorStop(.45,'#ffffff'); tg.addColorStop(1,'#d5dbe3');
-    c.fillStyle=tg; c.fill(); c.strokeStyle='rgba(60,70,90,.25)'; c.lineWidth=1; c.stroke();
+    c.moveTo(62,320); c.bezierCurveTo(60,290,70,262,67,246); c.bezierCurveTo(62,226,pSR.x-10,pSR.y+22,pSR.x-9,pSR.y+12);
+    c.quadraticCurveTo(pSR.x-12,pSR.y-6,pSR.x+2,pSR.y-10);
+    c.quadraticCurveTo(N.x-16,N.y-4,N.x-9,N.y-7); c.lineTo(N.x+10,N.y-6);
+    c.quadraticCurveTo(pSL.x-14,pSL.y-9,pSL.x+2,pSL.y-8);
+    c.quadraticCurveTo(pSL.x+11,pSL.y-4,pSL.x+9,pSL.y+12);
+    c.bezierCurveTo(pSL.x+8,pSL.y+30,113,232,111,246); c.bezierCurveTo(109,262,116,290,118,320); c.closePath();
+    const tg=c.createLinearGradient(44,0,124,0); tg.addColorStop(0,'#d3d9e1'); tg.addColorStop(.42,'#ffffff'); tg.addColorStop(1,'#d9dee6');
+    c.fillStyle=tg; c.fill(); c.strokeStyle='rgba(60,70,90,.3)'; c.lineWidth=1; c.stroke();
     c.clip();
-    for(let i=0;i<5;i++){ const y0=246+i*13;
-      c.fillStyle=i%2?'#c81e3a':'#1e3a8a'; c.beginPath(); c.moveTo(0,y0); c.lineTo(140,y0-26); c.lineTo(140,y0-21); c.lineTo(0,y0+5); c.closePath(); c.fill(); }
-    c.fillStyle='rgba(0,0,0,.07)'; c.beginPath(); c.moveTo(60,200); c.quadraticCurveTo(74,250,66,320); c.lineTo(80,320); c.quadraticCurveTo(84,250,72,198); c.fill();  // 등 주름
+    for(let i=0;i<5;i++){ const y0=252+i*12;                        // 아래쪽 빨강·남색 사선 무늬
+      c.fillStyle=i%2?'#c81e3a':'#1e3a8a'; c.beginPath(); c.moveTo(30,y0); c.lineTo(140,y0-22); c.lineTo(140,y0-17.5); c.lineTo(30,y0+4.5); c.closePath(); c.fill(); }
+    const sq=dr*3+ft*2;                                                // 견갑골이 등뼈 쪽으로 모이는 주름
+    c.strokeStyle='rgba(70,80,100,.16)'; c.lineWidth=2.2; c.lineCap='round';
+    c.beginPath(); c.moveTo(pSR.x+12+sq,pSR.y+4); c.quadraticCurveTo(pSR.x+20+sq,pSR.y+22,pSR.x+14+sq*0.6,pSR.y+40); c.stroke();
+    c.beginPath(); c.moveTo(N.x-1,N.y+6); c.quadraticCurveTo(N.x+2,N.y+60,N.x-3,320); c.stroke();   // 등뼈 골
+    c.fillStyle='rgba(60,70,90,.10)'; c.beginPath(); c.ellipse(pE.x+22,pE.y+30,22,9,-0.3,0,7); c.fill(); // 팔 그림자
     c.restore();
-    // 활 쥔 팔(과녁 쪽, 곧게 뻗음) — 소매 + 암가드
-    limb(c,[SH_L,lerpP(SH_L,BOWH,0.55),BOWH],12,shirt,shD);
-    const ag1=lerpP(SH_L,BOWH,0.62), ag2=lerpP(SH_L,BOWH,0.88);
-    c.strokeStyle='#1d4ed8'; c.lineWidth=11; c.lineCap='butt'; c.beginPath(); c.moveTo(ag1.x,ag1.y); c.lineTo(ag2.x,ag2.y); c.stroke();
-    c.strokeStyle='#ec4899'; c.lineWidth=11; c.beginPath(); const ag3=lerpP(SH_L,BOWH,0.83); c.moveTo(ag3.x,ag3.y); c.lineTo(ag2.x,ag2.y); c.stroke();
-    // 당기는 팔(팔꿈치는 어깨 높이로 몸 뒤까지, 아래팔은 화살과 한 줄)
-    const wrist=lerpP(elbow,hand,0.9);
-    limb(c,[elbow,wrist],13,shirt,shD);
-    limb(c,[{x:SH_R.x+4,y:SH_R.y+3},elbow],21,shirt,shD);              // 위팔은 카메라 쪽으로 와서 굵게 보임
-    c.fillStyle='rgba(70,80,100,.13)'; c.beginPath(); c.ellipse(elbow.x+8,elbow.y+6,10,4,-0.2,0,7); c.fill();   // 팔 아래 그늘
-    c.strokeStyle='rgba(70,80,100,.25)'; c.lineWidth=1; c.beginPath(); c.arc(elbow.x,elbow.y,6,Math.PI*0.6,Math.PI*1.3); c.stroke();   // 팔꿈치 주름
-    // 머리: 뺨·귀 → 머리카락 → 흰 벙거지 모자
-    c.fillStyle=sk; c.beginPath(); c.ellipse(HEAD.x+14,HEAD.y+16,9,13,-0.25,0,7); c.fill();          // 왼뺨·턱선
-    c.fillStyle=skD; c.beginPath(); c.ellipse(HEAD.x+8,HEAD.y+13,3.2,5,0,0,7); c.fill();             // 귀
-    c.fillStyle='#2a1d17'; c.beginPath(); c.ellipse(HEAD.x-3,HEAD.y+8,19,21,0.15,0,7); c.fill();     // 뒤통수 머리카락
-    c.beginPath(); c.moveTo(HEAD.x-16,HEAD.y+16); c.quadraticCurveTo(HEAD.x-26,HEAD.y+44,HEAD.x-14,HEAD.y+60);
-    c.quadraticCurveTo(HEAD.x-6,HEAD.y+42,HEAD.x+2,HEAD.y+24); c.closePath(); c.fill();            // 늘어뜨린 머리
-    c.strokeStyle='rgba(255,255,255,.12)'; c.lineWidth=1.2; c.beginPath(); c.moveTo(HEAD.x-12,HEAD.y+6); c.quadraticCurveTo(HEAD.x-18,HEAD.y+30,HEAD.x-14,HEAD.y+50); c.stroke();
-    c.fillStyle='rgba(0,0,0,.18)'; c.beginPath(); c.ellipse(HEAD.x+2,HEAD.y+3,26,7,-0.06,0,7); c.fill();   // 챙 그림자
-    c.fillStyle='#eef0f2'; c.beginPath(); c.ellipse(HEAD.x+1,HEAD.y-3,31,10,-0.06,0,7); c.fill();   // 챙
+    // ── 활 팔: 어깨(삼각근) → 팔꿈치 → 손목, 암가드 ──
+    const bowPts=[P3(SL,10.5),P3(BE,7.2),P3(BW,5)];
+    shapeLimb(c,bowPts,shirt,shE,shHi);
+    const g1=P3(lerp3(SL,BOWH3,0.66),6.6), g2=P3(lerp3(SL,BOWH3,0.86),5.6);
+    c.fillStyle='#1d4ed8'; fillCaps(c,[g1,g2]);
+    c.fillStyle='#ec4899'; fillCaps(c,[P3(lerp3(SL,BOWH3,0.8),5.9),g2]);
+    // ── 당기는 아래팔(머리 뒤로 지나감) ──
+    const forePts=[P3(E,7.2),P3(lerp3(E,W,0.3),7.6),P3(W,4.9)];
+    shapeLimb(c,forePts,shirt,shE,shHi);
+    // ── 머리: 뺨·귀 → 머리카락 → 흰 벙거지 모자 ──
+    c.fillStyle=sk; c.beginPath(); c.ellipse(HEAD.x+12,HEAD.y+15,8,12,-0.25,0,7); c.fill();
+    c.fillStyle=skD; c.beginPath(); c.ellipse(HEAD.x+7,HEAD.y+12,2.8,4.4,0,0,7); c.fill();
+    c.fillStyle='#2a1d17'; c.beginPath(); c.ellipse(HEAD.x-3,HEAD.y+7,16.5,19,0.15,0,7); c.fill();
+    c.beginPath(); c.moveTo(HEAD.x-14,HEAD.y+14); c.quadraticCurveTo(HEAD.x-22,HEAD.y+38,HEAD.x-12,HEAD.y+54);
+    c.quadraticCurveTo(HEAD.x-5,HEAD.y+38,HEAD.x+2,HEAD.y+22); c.closePath(); c.fill();
+    c.strokeStyle='rgba(255,255,255,.13)'; c.lineWidth=1.1; c.beginPath(); c.moveTo(HEAD.x-10,HEAD.y+5); c.quadraticCurveTo(HEAD.x-16,HEAD.y+28,HEAD.x-12,HEAD.y+46); c.stroke();
+    c.fillStyle='rgba(0,0,0,.18)'; c.beginPath(); c.ellipse(HEAD.x+1,HEAD.y+2,23,6,-0.06,0,7); c.fill();
+    c.fillStyle='#eef0f2'; c.beginPath(); c.ellipse(HEAD.x,HEAD.y-3,27,8.5,-0.06,0,7); c.fill();
     c.strokeStyle='#b9c0c9'; c.lineWidth=1; c.stroke();
-    const hg=c.createLinearGradient(HEAD.x-20,HEAD.y-30,HEAD.x+20,HEAD.y); hg.addColorStop(0,'#d9dee4'); hg.addColorStop(.6,'#ffffff'); hg.addColorStop(1,'#eef1f4');
-    c.fillStyle=hg; c.beginPath(); c.moveTo(HEAD.x-20,HEAD.y-3);
-    c.bezierCurveTo(HEAD.x-22,HEAD.y-30,HEAD.x+20,HEAD.y-34,HEAD.x+21,HEAD.y-5);
-    c.quadraticCurveTo(HEAD.x,HEAD.y+1,HEAD.x-20,HEAD.y-3); c.fill(); c.strokeStyle='#c3c9d1'; c.stroke();
-    c.strokeStyle='rgba(0,0,0,.10)'; c.beginPath(); c.moveTo(HEAD.x-19,HEAD.y-8); c.quadraticCurveTo(HEAD.x,HEAD.y-3,HEAD.x+20,HEAD.y-9); c.stroke();  // 모자 띠 박음질
-    c.strokeStyle='#cfd5dc'; c.beginPath(); c.ellipse(HEAD.x+1,HEAD.y-3,31,10,-0.06,0.15,Math.PI-0.15); c.stroke();   // 챙 앞 가장자리
-    // 활: 손잡이(라이저) + 위아래 날개(림) + 조준기 + 안정기(긴 막대)
-    const flex=released?draw:0.45+0.55*draw, g0=BOWH;
-    const top={x:g0.x-7-flex*3, y:g0.y-100}, bot={x:g0.x+5-flex*2, y:g0.y+98};
-    c.lineCap='round';
-    c.strokeStyle='#111827'; c.lineWidth=2.6;
-    c.beginPath(); c.moveTo(g0.x-1,g0.y-30); c.quadraticCurveTo(g0.x+4+flex*3,g0.y-70,top.x,top.y); c.stroke();
-    c.beginPath(); c.moveTo(g0.x+1,g0.y+30); c.quadraticCurveTo(g0.x+7+flex*3,g0.y+68,bot.x,bot.y); c.stroke();
-    c.lineWidth=1.6; c.beginPath(); c.moveTo(top.x,top.y); c.quadraticCurveTo(top.x+1,top.y-6,top.x+4,top.y-8); c.stroke();   // 끝 휨(리커브)
+    const hg=c.createLinearGradient(HEAD.x-18,HEAD.y-28,HEAD.x+18,HEAD.y); hg.addColorStop(0,'#d9dee4'); hg.addColorStop(.6,'#ffffff'); hg.addColorStop(1,'#eef1f4');
+    c.fillStyle=hg; c.beginPath(); c.moveTo(HEAD.x-17,HEAD.y-3);
+    c.bezierCurveTo(HEAD.x-19,HEAD.y-27,HEAD.x+17,HEAD.y-30,HEAD.x+18,HEAD.y-5);
+    c.quadraticCurveTo(HEAD.x,HEAD.y+1,HEAD.x-17,HEAD.y-3); c.fill(); c.strokeStyle='#c3c9d1'; c.stroke();
+    c.strokeStyle='rgba(0,0,0,.10)'; c.beginPath(); c.moveTo(HEAD.x-16,HEAD.y-8); c.quadraticCurveTo(HEAD.x,HEAD.y-3,HEAD.x+17,HEAD.y-9); c.stroke();
+    c.strokeStyle='#cfd5dc'; c.beginPath(); c.ellipse(HEAD.x,HEAD.y-3,27,8.5,-0.06,0.15,Math.PI-0.15); c.stroke();
+    // ── 당기는 위팔 + 삼각근(카메라 가장 가까이 → 마지막) ──
+    const upPts=[P3(SR,11.5),P3(lerp3(SR,E,0.45),10.2),P3(E,7.6)];
+    shapeLimb(c,upPts,shirt,shE,shHi);
+    c.fillStyle='rgba(90,100,120,.16)';                                // 팔꿈치 안쪽 주름
+    const ef=lerpP(pE,pj(W),0.14); c.beginPath(); c.ellipse(ef.x,ef.y+2,4,2,Math.atan2(pj(W).y-pE.y,pj(W).x-pE.x),0,7); c.fill();
+    // ── 활: 놓으면 손 안에서 앞으로 굴러 넘어감 ──
+    const g0=BOWH, flex=rel?0:(0.45+0.55*dr);
+    const roll=rel?0.42*(1-Math.exp(-rt/110)):0, push=rel?2*(1-Math.exp(-rt/80)):0;
+    let nock;
+    if(!rel) nock=pH;
+    else { const k=Math.min(1,rt/35), vib=rt>35?2.2*Math.exp(-(rt-35)/70)*Math.sin((rt-35)/7):0;
+      nock={x:pH.x+(REST.x-3-pH.x)*k+vib, y:FACE.y+(REST.y-FACE.y)*k}; if(k>=1) nock={x:REST.x-3+vib,y:REST.y}; }
+    c.save(); c.translate(g0.x+push,g0.y); c.rotate(roll);
+    const top={x:-7-flex*3, y:-100}, bot={x:5-flex*2, y:98};
+    c.lineCap='round'; c.strokeStyle='#111827'; c.lineWidth=2.6;
+    c.beginPath(); c.moveTo(-1,-30); c.quadraticCurveTo(4+flex*3,-70,top.x,top.y); c.stroke();
+    c.beginPath(); c.moveTo(1,30); c.quadraticCurveTo(7+flex*3,68,bot.x,bot.y); c.stroke();
+    c.lineWidth=1.6; c.beginPath(); c.moveTo(top.x,top.y); c.quadraticCurveTo(top.x+1,top.y-6,top.x+4,top.y-8); c.stroke();
     c.beginPath(); c.moveTo(bot.x,bot.y); c.quadraticCurveTo(bot.x+1,bot.y+6,bot.x+4,bot.y+7); c.stroke();
-    c.strokeStyle='#1f2937'; c.lineWidth=5; c.beginPath(); c.moveTo(g0.x-1,g0.y-32); c.lineTo(g0.x+1,g0.y+32); c.stroke();
-    c.strokeStyle='rgba(255,255,255,.35)'; c.lineWidth=1; c.beginPath(); c.moveTo(g0.x,g0.y-30); c.lineTo(g0.x+1.5,g0.y+28); c.stroke();
-    c.fillStyle='#f8fafc'; c.font='700 4px system-ui,sans-serif'; c.save(); c.translate(g0.x+3,g0.y+60); c.rotate(Math.PI/2); c.fillText('',0,0); c.restore();
-    c.strokeStyle='#374151'; c.lineWidth=1.4; c.beginPath(); c.moveTo(g0.x,g0.y-22); c.lineTo(g0.x+16,g0.y-24); c.stroke();   // 조준기 막대
-    c.beginPath(); c.arc(g0.x+17,g0.y-24,2.2,0,7); c.stroke();
-    c.strokeStyle='#111827'; c.lineWidth=2.2; c.beginPath(); c.moveTo(g0.x+1,g0.y+10); c.lineTo(g0.x+34,g0.y+30); c.stroke();  // 안정기
-    c.fillStyle='#111827'; c.beginPath(); c.arc(g0.x+35,g0.y+30.6,2.4,0,7); c.fill();
-    // 시위
+    c.strokeStyle='#1f2937'; c.lineWidth=5; c.beginPath(); c.moveTo(-1,-32); c.lineTo(1,32); c.stroke();
+    c.strokeStyle='rgba(255,255,255,.35)'; c.lineWidth=1; c.beginPath(); c.moveTo(0,-30); c.lineTo(1.5,28); c.stroke();
+    c.strokeStyle='#374151'; c.lineWidth=1.4; c.beginPath(); c.moveTo(0,-22); c.lineTo(16,-24); c.stroke();
+    c.beginPath(); c.arc(17,-24,2.2,0,7); c.stroke();
+    c.strokeStyle='#111827'; c.lineWidth=2.2; c.beginPath(); c.moveTo(1,10); c.lineTo(34,30); c.stroke();
+    c.fillStyle='#111827'; c.beginPath(); c.arc(35,30.6,2.4,0,7); c.fill();
+    const cr=Math.cos(-roll), sr=Math.sin(-roll), nx=nock.x-g0.x-push, ny=nock.y-g0.y;
+    const nl={x:nx*cr-ny*sr, y:nx*sr+ny*cr};
     c.strokeStyle='rgba(255,255,255,.95)'; c.lineWidth=0.9;
-    c.beginPath(); c.moveTo(top.x+4,top.y-8); c.lineTo(nock.x,nock.y); c.lineTo(bot.x+4,bot.y+7); c.stroke();
-    if(!released) drawArrowShaft(c,nock.x,nock.y,nock.x+AIM_DIR.x*ARROW_L,nock.y+AIM_DIR.y*ARROW_L,1.7);
-    // 활 쥔 손(손잡이를 감쌈)
-    c.fillStyle=sk; c.beginPath(); c.ellipse(g0.x-1,g0.y+2,5,6.5,0,0,7); c.fill();
-    c.fillStyle=skD; c.beginPath(); c.ellipse(g0.x-3,g0.y+3,2.2,4.5,0,0,7); c.fill();
-    // 당기는 손(가죽 탭이 시위를 걸고 턱 밑에 붙음)
-    c.fillStyle=sk; c.beginPath(); c.ellipse(hand.x-1,hand.y+1,5.5,5,0,0,7); c.fill();
-    c.fillStyle='#7c4a1e'; c.beginPath(); c.ellipse(hand.x+1.5,hand.y+0.5,3,4.5,0.2,0,7); c.fill();
+    c.beginPath(); c.moveTo(top.x+4,top.y-8); c.lineTo(nl.x,nl.y); c.lineTo(bot.x+4,bot.y+7); c.stroke();
+    c.restore();
+    if(!rel){ const dx=REST.x-nock.x, dy=REST.y-nock.y, d=Math.hypot(dx,dy)||1;   // 화살: 오늬→받침 지나 촉
+      drawArrowShaft(c,nock.x,nock.y,nock.x+dx/d*ARROW_L,nock.y+dy/d*ARROW_L,1.7); }
+    // 활 쥔 손(놓은 뒤엔 손가락을 느슨하게 폄)
+    const bw=pj(BW);
+    c.fillStyle=sk; fillCaps(c,[{x:bw.x,y:bw.y,r:4.2},{x:g0.x-1,y:g0.y+2,r:5.2}]);
+    c.fillStyle=skD; c.beginPath(); c.ellipse(g0.x-3,g0.y+3,2,4.2,0,0,7); c.fill();
+    if(rel){ c.strokeStyle=sk; c.lineWidth=2.2; c.lineCap='round';
+      for(const o of [-3,0,3]){ c.beginPath(); c.moveTo(g0.x+2,g0.y+1+o); c.lineTo(g0.x+6+push,g0.y+3+o*1.2); c.stroke(); } }
+    // 당기는 손: 당길 땐 가죽 탭으로 시위를 건 주먹, 놓으면 손가락이 풀린 채 목 옆으로
+    const pW=pj(W);
+    c.fillStyle=sk; fillCaps(c,[{x:pW.x,y:pW.y,r:4.4*pW.s},{x:pH.x-1,y:pH.y+1,r:5.4*pH.s}]);
+    if(!rel || ft<0.25){ c.fillStyle='#7c4a1e'; c.beginPath(); c.ellipse(pH.x+1.5,pH.y+0.5,3,4.5,0.2,0,7); c.fill(); }
+    else { c.strokeStyle=sk; c.lineWidth=2.4*pH.s; c.lineCap='round';
+      for(const o of [-2.6,0,2.6]){ c.beginPath(); c.moveTo(pH.x+1,pH.y+1+o); c.lineTo(pH.x+6,pH.y+3+o*1.3); c.stroke(); }
+      c.fillStyle='#7c4a1e'; c.beginPath(); c.ellipse(pH.x+2,pH.y+2,2.4,3.6,0.3,0,7); c.fill(); }
   }
   // 쏘는 장면 타임라인(ms)
   const T_DRAW=600, T_REL=850, T_FLY=700, T_HOLD=650;
@@ -5041,15 +5104,15 @@ function startArchery(el){
     const S=G.shot, t=now-S.t0, c=beginFrame();
     const hit={x:TX+(S.x-cx)/R*TR, y:TY+(S.y-cy)/R*TR};
     const fp=Math.max(0,Math.min(1,(t-T_REL)/T_FLY));                   // 비행 진행
-    const zp=ease(Math.max(0,Math.min(1,(t-T_REL+120)/(T_FLY+250))));   // 카메라 당겨오기
+    const zp=ease(Math.max(0,Math.min(1,(t-T_REL-110)/(T_FLY+120))));   // 카메라 당겨오기(팔로스루를 잠깐 보여준 뒤)
     const z=1+4.2*zp, fx=TX+(150-TX)*zp, fy=TY+(138-TY)*zp;
     c.fillStyle='#86b960'; c.fillRect(0,0,SW,SH);
     c.save(); c.translate(fx,fy); c.scale(z,z); c.translate(-TX,-TY);
     drawField(c);
     const released=t>=T_REL;
-    if(t<T_REL){ drawArcher(c, ease(Math.min(1,t/T_DRAW)), false); }
+    if(t<T_REL){ drawArcher(c, t<T_DRAW ? ease(t/T_DRAW) : 1+0.04*(t-T_DRAW)/(T_REL-T_DRAW), -1); }
     else {
-      drawArcher(c, Math.max(0,1-(t-T_REL)/90), true);
+      drawArcher(c, 1, t-T_REL);
       const tip0={x:FACE.x+AIM_DIR.x*ARROW_L, y:FACE.y+AIM_DIR.y*ARROW_L};
       if(fp<1){                                                         // 날아가는 화살(멀어질수록 작게)
         const pe=1-Math.pow(1-fp,2.2), sc=1-0.92*pe;
