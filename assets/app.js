@@ -4888,7 +4888,7 @@ function startArchery(el){
   const SH_R0=v3(57,192,-12), SH_L0=v3(111,190,12);   // 당기는 팔 어깨(카메라 쪽) / 활 팔 어깨(과녁 쪽)
   const ANCH=v3(104,167,4);                        // 턱 밑 앵커(당긴 손)
   const PRE=v3(131,157,8);                         // 들어 올린 뒤 당기기 시작하는 손 자리(팔꿈치 높이 듦)
-  const FOLLOW=v3(95,173,-26);                     // 놓은 뒤 손이 턱선 따라 목 뒤로 빠진 자리
+  const FOLLOW=v3(90,178,-30);                     // 놓은 뒤 손이 턱선 따라 목 뒤(어깨 위)로 빠져 멈추는 자리
   const BOWH3=v3(150,164,18);                      // 활 쥔 손
   const UP_L=44, FORE_L=84;                        // 위팔(카메라로 향해 짧아 보임)·아래팔(손 포함)
   const POLE=v3(-0.7,-0.1,-1);                     // 팔꿈치는 몸 뒤(카메라 쪽)·약간 위로
@@ -5059,7 +5059,7 @@ function startArchery(el){
     const ef=lerpP(pE,pj(W),0.14); c.beginPath(); c.ellipse(ef.x,ef.y+2,4,2,Math.atan2(pj(W).y-pE.y,pj(W).x-pE.x),0,7); c.fill();
     // ── 활: 놓으면 손 안에서 앞으로 굴러 넘어감 ──
     const g0=BOWH, flex=rel?0:(0.45+0.55*dr);
-    const roll=rel?0.42*(1-Math.exp(-rt/110)):0, push=rel?2*(1-Math.exp(-rt/80)):0;
+    const roll=rel?0.5*(1-Math.exp(-rt/120))+0.1*Math.sin(rt/105)*Math.exp(-rt/260):0, push=rel?2*(1-Math.exp(-rt/80)):0;
     let nock;
     if(!rel) nock=pH;
     else { const k=Math.min(1,rt/35), vib=rt>35?2.2*Math.exp(-(rt-35)/70)*Math.sin((rt-35)/7):0;
@@ -5090,6 +5090,9 @@ function startArchery(el){
     c.fillStyle=skD; c.beginPath(); c.ellipse(g0.x-3,g0.y+3,2,4.2,0,0,7); c.fill();
     if(rel){ c.strokeStyle=sk; c.lineWidth=2.2; c.lineCap='round';
       for(const o of [-3,0,3]){ c.beginPath(); c.moveTo(g0.x+2,g0.y+1+o); c.lineTo(g0.x+6+push,g0.y+3+o*1.2); c.stroke(); } }
+    // 손가락 슬링(엄지·검지에 건 끈): 놓은 뒤 활이 떨어지지 않고 걸려서 앞으로 기욺
+    { const gx=g0.x+push*0.5, gy=g0.y; c.strokeStyle='#f97316'; c.lineWidth=1.1;
+      c.beginPath(); c.moveTo(gx-2,gy-3); c.quadraticCurveTo(gx+5+push+Math.sin(roll)*6,gy-1+Math.cos(roll)*2,gx+1,gy+5); c.stroke(); }
     // 당기는 손: 당길 땐 가죽 탭으로 시위를 건 주먹, 놓으면 손가락이 풀린 채 목 옆으로
     const pW=pj(W);
     c.fillStyle=sk; fillCaps(c,[{x:pW.x,y:pW.y,r:4.4*pW.s},{x:pH.x-1,y:pH.y+1,r:5.4*pH.s}]);
@@ -5099,12 +5102,12 @@ function startArchery(el){
       c.fillStyle='#7c4a1e'; c.beginPath(); c.ellipse(pH.x+2,pH.y+2,2.4,3.6,0.3,0,7); c.fill(); }
   }
   // 쏘는 장면 타임라인(ms)
-  const T_DRAW=600, T_REL=850, T_FLY=700, T_HOLD=650;
+  const T_DRAW=600, T_REL=850, T_FLY=700, T_KEEP=1000, T_ZOOM=650, T_HOLD=550;   // T_KEEP: 쏜 뒤 자세 유지를 보여주는 시간
   function drawShot(now){
     const S=G.shot, t=now-S.t0, c=beginFrame();
     const hit={x:TX+(S.x-cx)/R*TR, y:TY+(S.y-cy)/R*TR};
     const fp=Math.max(0,Math.min(1,(t-T_REL)/T_FLY));                   // 비행 진행
-    const zp=ease(Math.max(0,Math.min(1,(t-T_REL-110)/(T_FLY+120))));   // 카메라 당겨오기(팔로스루를 잠깐 보여준 뒤)
+    const zp=ease(Math.max(0,Math.min(1,(t-T_REL-T_KEEP)/T_ZOOM)));    // 카메라 당겨오기(쏜 뒤 자세 유지를 보여준 뒤)
     const z=1+4.2*zp, fx=TX+(150-TX)*zp, fy=TY+(138-TY)*zp;
     c.fillStyle='#86b960'; c.fillRect(0,0,SW,SH);
     c.save(); c.translate(fx,fy); c.scale(z,z); c.translate(-TX,-TY);
@@ -5127,10 +5130,12 @@ function startArchery(el){
       }
     }
     c.restore();
-    if(!released){ c.fillStyle='rgba(0,0,0,.35)'; c.fillRect(0,SH-26,SW,26);
+    const capA=released ? Math.max(0,Math.min(1,(T_REL+T_KEEP+120-t)/160)) : 1;   // 자막은 당겨질 때 사라짐
+    if(capA>0){ c.globalAlpha=capA; c.fillStyle='rgba(0,0,0,.35)'; c.fillRect(0,SH-26,SW,26);
       c.fillStyle='#fff'; c.font='700 13px system-ui,sans-serif'; c.textAlign='center'; c.textBaseline='middle';
-      c.fillText(t<T_DRAW?'시위를 당기는 중…':'발사!',SW/2,SH-13); }
-    const end=T_REL+T_FLY+T_HOLD;
+      c.fillText(!released?(t<T_DRAW?'시위를 당기는 중…':'발사!'):(t<T_REL+260?'발사!':'쏘고 나서 자세 유지'),SW/2,SH-13);
+      c.globalAlpha=1; }
+    const end=T_REL+T_KEEP+T_ZOOM+T_HOLD;
     if(t>end-180){ c.fillStyle=`rgba(255,255,255,${Math.min(1,(t-(end-180))/180)})`; c.fillRect(0,0,SW,SH); }
     return t>=end;
   }
