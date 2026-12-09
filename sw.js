@@ -1,5 +1,5 @@
 // 앱 셸 오프라인 캐시. 캐시 이름 바꾸면 옛 캐시 자동 폐기.
-const CACHE = 'game-world-v165';
+const CACHE = 'game-world-v166';
 self.addEventListener('message', (e) => { if (e.data === 'skip-waiting') self.skipWaiting(); });
 // app.css/app.js 는 버전 쿼리(?v=)로 참조 — 배포마다 URL 이 바뀌어 옛 캐시가 절대 재사용되지 않는다.
 const ASSETS = ['./', './index.html', './assets/app.css?v=162', './assets/app.js?v=162', './assets/yeoubi-words.js?v=154', './assets/crossword-data.js?v=154', './assets/hwatu.js?v=154', './assets/freethrow.js?v=154', './assets/ddong.js?v=154', './assets/kbo-roster.js?v=162', './assets/kbo.js?v=162', './manifest.webmanifest?v=154', './assets/icon.svg', './assets/icon-192.png', './assets/icon-512.png',
