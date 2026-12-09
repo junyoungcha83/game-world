@@ -5177,7 +5177,9 @@ function startArchery(el){
       if(!alive()){ stopAnim(); return; }
       if(G.phase==='aim'){ stepAim(now); drawAimView(); }
       else if(G.phase==='shot'){ if(drawShot(now)){ G.phase='show'; G.shot.tShow=now;
-          const s=G.shot.s; setMsg(s>0?`${s}점!`:'빗나갔어요'); refresh(); } }
+          const S=G.shot, s=S.s;                   // 꽂힌 자리·점수를 이때 기록하고 합산
+          G.userMarks.push({ x:clampC(S.x), y:clampC(S.y), s }); G.userScores.push(s);
+          setMsg(s>0?`${s}점!`:'빗나갔어요'); refresh(); bumpScore(); } }
       else if(G.phase==='show'){ if(drawShow(now)){ afterShow(); return; } }
       else return;
       G.raf=requestAnimationFrame(loop);
@@ -5185,7 +5187,7 @@ function startArchery(el){
   }
   function shoot(){ if(G.phase!=='aim'||G.over) return;
     const x=G.reticle.x, y=G.reticle.y, s=scoreAt(x,y);
-    G.userMarks.push({ x:clampC(x), y:clampC(y), s }); G.userScores.push(s); G.arrow++;
+    G.arrow++;                                     // 점수는 화살이 꽂혀 과녁에 표시될 때 더함(drawShot 끝)
     G.shot={x,y,s,t0:performance.now()}; G.phase='shot'; resetJoy();
     setMsg('🏹 발사!'); refresh(); tick();
   }
@@ -5236,6 +5238,9 @@ function startArchery(el){
     const sb=el.querySelector('.arch-shot'); if(sb){ sb.disabled=!on;
       sb.textContent=G.phase==='cpu'?'상대 차례':on?'🏹 쏘기':'…'; }
   }
+  function bumpScore(){                             // 합계가 바뀌는 순간 점수판이 톡 튀며 반짝
+    const sc=el.querySelector('.arch-sc'); if(!sc||!sc.animate) return;
+    sc.animate([{transform:'scale(1)',filter:'brightness(1)'},{transform:'scale(1.12)',filter:'brightness(1.6)'},{transform:'scale(1)',filter:'brightness(1)'}],{duration:450,easing:'ease-out'}); }
   function resetJoy(){ G.joy.x=G.joy.y=0; const k=el.querySelector('.arch-knob'); if(k) k.style.transform=''; }
   const profileCard = (flag, player, country, city, age, team, sub) => `<aside class="arch-profile">
       <div class="arch-flag">${flag}</div>
