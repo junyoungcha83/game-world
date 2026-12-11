@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+<title>게임 월드</title>
+<link rel="stylesheet" href="assets/app.css" />
+
+<!-- PWA -->
+<link rel="manifest" href="manifest.webmanifest" />
+<meta name="theme-color" content="#0b1020" />
+<link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="게임월드" />
+<link rel="apple-touch-icon" href="assets/icon-192.png" />
+</head>
+<body>
+
+<header class="app-header">
+  <strong class="brand">🎮 게임 월드 <sup class="ver" id="ver"></sup></strong>
+  <span class="sync-status" id="syncStatus"></span>
+</header>
+
+<main class="app-main">
+  <!-- 허브: 중앙 아바타 + 방사형 게임 메뉴 -->
+  <section class="view" id="hubView">
+    <div class="hub" id="hub"><!-- JS가 아바타+게임 버튼 배치 --></div>
+    <p class="hub-hint" id="hubHint"></p>
+  </section>
+
+  <!-- 게임 화면 -->
+  <section class="view hidden" id="gameView">
+    <div class="game-bar">
+      <button class="back-btn" id="gameBack">‹ 뒤로</button>
+      <strong id="gameTitle">게임</strong>
+      <span class="game-best" id="gameBest"></span>
+      <button class="bgm-btn" id="bgmBtn" aria-pressed="false" title="배경음악 켜기">🔇</button>
+    </div>
+    <div class="game-screen" id="gameScreen"></div>
+  </section>
+
+  <!-- 기록(순위) -->
+  <section class="view hidden" id="recordsView">
+    <div class="board-wrap" id="boardWrap"></div>
+  </section>
+
+  <!-- 프로필 -->
+  <section class="view hidden" id="profileView">
+    <div class="profile-card">
+      <label class="avatar-edit" id="profAvatarWrap">
+        <img id="profAvatarImg" alt="프로필" />
+        <span class="avatar-fallback" id="profAvatarFallback"></span>
+        <span class="avatar-cam">📷</span>
+        <input type="file" id="profPhoto" accept="image/*" hidden />
+      </label>
+      <label class="field">이름
+        <input type="text" id="profName" maxlength="20" placeholder="이름" />
+      </label>
+      <div class="prof-actions">
+        <button class="btn primary" id="profSave">저장</button>
+        <button class="btn ghost" id="profSwitch">사용자 전환</button>
+        <button class="btn danger" id="profDelete">사용자 삭제</button>
+      </div>
+      <div class="records-block">
+        <h3 class="records-title">🏆 내 기록 <span class="muted small" id="recName"></span></h3>
+        <div class="records" id="profRecords"></div>
+      </div>
+      <div class="prof-sync">
+        <button class="btn small ghost" id="profSfx">🔊 효과음 켜짐</button>
+        <button class="btn small ghost" id="profToken">🔒 동기화 비밀번호</button>
+        <span class="muted small" id="syncHint"></span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- 하단 탭 -->
+<nav class="tab-bar">
+  <button class="tab-btn active" data-view="hub"><span>🏠</span><span class="tl">홈</span></button>
+  <button class="tab-btn" data-view="records"><span>🏆</span><span class="tl">기록</span></button>
+  <button class="tab-btn" data-view="profile"><span>👤</span><span class="tl">프로필</span></button>
+</nav>
+
+<!-- 사용자 등록/선택 오버레이 -->
+<div class="overlay hidden" id="regOverlay">
+  <div class="reg-card">
+    <h2 id="regTitle">사용자 등록</h2>
+    <p class="muted" id="regSub">이름을 입력하면 그 이름으로 게임을 즐길 수 있어요.</p>
+    <div class="reg-existing hidden" id="regExisting"></div>
+    <div class="reg-divider hidden" id="regDivider">또는 새로 등록</div>
+    <div class="reg-new-form" id="regNewForm">
+      <label class="avatar-edit small" id="regAvatarWrap">
+        <img id="regAvatarImg" alt="" />
+        <span class="avatar-fallback" id="regAvatarFallback">＋</span>
+        <span class="avatar-cam">📷</span>
+        <input type="file" id="regPhoto" accept="image/*" hidden />
+      </label>
+      <input type="text" id="regName" maxlength="20" placeholder="이름 (예: 승호)" autocomplete="off" />
+      <button class="btn primary block" id="regCreate">시작하기</button>
+    </div>
+  </div>
+</div>
+<script src="assets/yeoubi-words.js"></script>
+<script src="assets/crossword-data.js"></script>
+<script src="assets/hwatu.js"></script>
+<script src="assets/freethrow.js"></script>
+<script src="assets/ddong.js"></script>
+<script src="assets/kbo-roster.js"></script>
+<script src="assets/kbo.js"></script>
+<script src="assets/app.js"></script>
+<script>
+// 프로야구 시험 페이지 — 서비스워커 없이, 동기화 비번 없이(로컬만) 돈다.
+//  ?auto=1&speed=8&n=10  → 양 팀 모두 컴퓨터로 n경기를 돌려 결과를 document.title 에 'DONE {...}' 로 남긴다.
+//  ?shot=play            → 첫 타구가 나올 때까지 컴퓨터끼리 진행(화면 확인용)
+const q = new URLSearchParams(location.search);
+window.__kbAuto = q.has('auto') || q.has('shot');
+//  ?monkey=1&speed=4      → 내 팀은 사람 자리(무작위 키 입력), 상대는 컴퓨터 — 조작 경로가 멈추거나 오류 나는지 확인
+window.__kbSpeed = +(q.get('speed') || 1);
+window.__kbTest = true;
+const N = +(q.get('n') || 1), results = [];
+function pickTeam() { const b = document.querySelector('.kbo-teamsel button'); if (b) b.click(); setTimeout(() => { const g = document.getElementById('klGo'); if (g) g.click(); }, 150); }
+let started = false;
+const boot = setInterval(() => {                       // 사용자 등록 창이 늦게 뜨므로 될 때까지 반복
+  const ov = document.getElementById('regOverlay');
+  if (ov && !ov.classList.contains('hidden')) { const n = document.getElementById('regName'); if (n && !n.value) { n.value = '테스터'; document.getElementById('regCreate').click(); } return; }
+  if (typeof getCurrentUser === 'function' && getCurrentUser() && !started) { started = true; clearInterval(boot); openGame('kbo2'); setTimeout(pickTeam, 300); }
+}, 300);
+if (q.has('auto')) setInterval(() => {
+  if (!window.__kbDone) return;
+  results.push(window.__kbDone); window.__kbDone = null;
+  if (results.length >= N) { document.title = 'DONE ' + JSON.stringify(results); return; }
+  const again = document.getElementById('kboAgain'); if (again) { again.click(); setTimeout(pickTeam, 100); }
+}, 200);
+if (q.has('idle')) setInterval(() => {         // ?idle=1: 공격 땐 A 만 가끔, 수비 땐 투구(A)만 — 야수는 손대지 않음(도움 기능 확인)
+  if (Math.random() < 0.3) document.dispatchEvent(new KeyboardEvent('keydown', { key:'z' }));
+  const fin = document.querySelector('.kbo-final'); if (fin && !document.title.startsWith('DONE')) document.title = 'DONE ' + fin.textContent.replace(/\s+/g, ' ');
+}, 150);
+if (q.has('monkey')) {
+  const keys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], held = new Set();
+  setInterval(() => {
+    for (const k of held) if (Math.random() < 0.5) { document.dispatchEvent(new KeyboardEvent('keyup', { key:k })); held.delete(k); }
+    if (Math.random() < 0.5) { const k = keys[Math.random() * 4 | 0]; document.dispatchEvent(new KeyboardEvent('keydown', { key:k })); held.add(k); }
+    if (Math.random() < 0.35) document.dispatchEvent(new KeyboardEvent('keydown', { key:'z' }));
+    if (Math.random() < 0.2) document.dispatchEvent(new KeyboardEvent('keydown', { key:'x' }));
+    const fin = document.querySelector('.kbo-final'); if (fin && !document.title.startsWith('DONE')) document.title = 'DONE ' + fin.textContent.replace(/\s+/g, ' ');
+  }, 120);
+}
+</script>
+</body>
+</html>
