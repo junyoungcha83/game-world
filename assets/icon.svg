@@ -1,12 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-    <stop offset="0" stop-color="#fde047"/><stop offset="1" stop-color="#facc15"/>
-  </linearGradient></defs>
-  <rect width="192" height="192" rx="44" fill="#0b1020"/>
-  <circle cx="96" cy="96" r="58" fill="none" stroke="url(#g)" stroke-width="10"/>
-  <circle cx="96" cy="96" r="22" fill="url(#g)"/>
-  <g fill="#e7ecf6">
-    <circle cx="96" cy="30" r="9"/><circle cx="162" cy="96" r="9"/>
-    <circle cx="96" cy="162" r="9"/><circle cx="30" cy="96" r="9"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#facc15"/>
+  <g transform="translate(0,-40)">
+    <!-- 검은 게임패드(두 손잡이) -->
+    <path d="M140 178 C104 178 80 202 72 240 L46 356 C38 396 60 428 94 428 C120 428 134 412 148 388 L174 344 L338 344 L364 388 C378 412 392 428 418 428 C452 428 474 396 466 356 L440 240 C432 202 408 178 372 178 Z" fill="#111111"/>
+    <rect x="218" y="202" width="76" height="44" rx="10" fill="#2b2b2b"/>
+    <!-- 십자 방향키 -->
+    <g fill="#facc15"><rect x="136" y="218" width="20" height="64" rx="4"/><rect x="114" y="240" width="64" height="20" rx="4"/></g>
+    <!-- 버튼 4개 -->
+    <g fill="#facc15"><circle cx="376" cy="216" r="15"/><circle cx="408" cy="250" r="15"/><circle cx="376" cy="284" r="15"/><circle cx="344" cy="250" r="15"/></g>
+    <!-- 아날로그 스틱 2개 -->
+    <g><circle cx="204" cy="318" r="32" fill="#2b2b2b"/><circle cx="204" cy="318" r="20" fill="#3d3d3d"/>
+       <circle cx="308" cy="318" r="32" fill="#2b2b2b"/><circle cx="308" cy="318" r="20" fill="#3d3d3d"/></g>
   </g>
 </svg>
