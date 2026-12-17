@@ -4950,7 +4950,7 @@ function startArchery(el){
     for(let i=0;i<n-1;i++) for(let k=0;k<per;k++){ const t=k/per, a=at(i-1),b=at(i),d=at(i+1),e=at(i+2);
       out.push({x:crv(a[0],b[0],d[0],e[0],t),y:crv(a[1],b[1],d[1],e[1],t),r:crv(a[2],b[2],d[2],e[2],t)}); }
     const z=keys[n-1]; out.push({x:z[0],y:z[1],r:z[2]}); return out; }
-  const CLOTH=['#b4bbd8','#fdfdff'], SKIN=['#c98d68','#f8d3b4'];
+  const CLOTH=['#b4bbd8','#fdfdff'];
   function volume(c,pts,col,edge,edgeFrom,root){        // 테두리 → 그늘에서 밝은 쪽으로 겹겹이(햇빛은 왼쪽 위)
     if(edge){ c.fillStyle=edge; fillCaps(c,pts.slice(edgeFrom||0).map(p=>({x:p.x,y:p.y,r:p.r+1}))); }
     const N=7; for(let i=0;i<N;i++){ const k=i/(N-1); const base=[col[0],col[1],Math.pow(k,.6)];
@@ -4969,28 +4969,56 @@ function startArchery(el){
     [[140,306,46],[100,296,36],[74,288,32],[94,264,23],[122,252,14]],
     [[142,312,43],[90,334,31],[44,351,29],[35,318,23],[43,287,15]],
   ];
-  // 손(손목 기준): 손바닥[x,y,r], 손가락 네 개와 엄지(각 3마디)
-  const HOOK={p:[16,6,13],f:[[[22,-3],[37,-9],[41,-2]],[[24,4],[43,2],[43,9]],[[23,11],[41,14],[39,21]],[[18,17],[30,25],[25,28]]],t:[[11,16],[22,23],[32,25]]};
-  const GRIP={p:[11,3,13],f:[[[17,-6],[27,3],[22,15]],[[15,0],[23,11],[16,22]],[[11,4],[17,18],[8,25]],[[7,7],[9,20],[1,26]]],t:[[6,-5],[12,-9],[19,-6]]};
-  const OPEN={p:[9,-27,14],f:[[[6,-41],[15,-61],[30,-72]],[[12,-42],[27,-56],[44,-65]],[[17,-37],[33,-47],[52,-51]],[[19,-30],[30,-34],[42,-36]]],t:[[14,-19],[34,-16],[53,-17]]};
-  const HALF={p:[13,-9,13],f:[[[17,-20],[28,-34],[39,-34]],[[20,-17],[36,-24],[47,-22]],[[20,-11],[37,-13],[47,-9]],[[18,-6],[30,-5],[36,0]]],t:[[13,0],[28,5],[41,7]]};
-  const HANDS=[GRIP,HOOK,HOOK,HOOK,HOOK,HALF,OPEN];
+  // 손(사진 좌표를 손목 기준으로 바꿔 씀): p 손등·손바닥 윤곽 10점, d 손가락 [넷째(새끼)·셋째·둘째·첫째·엄지] — 각 4마디 [x,y,굵기]
+  const handOf=(w,p,d)=>({p:p.map(q=>[q[0]-w[0],q[1]-w[1]]),d:d.map(f=>f.map(q=>[q[0]-w[0],q[1]-w[1],q[2]]))});
+  const GRIP=handOf([312,406],[[306,394],[314,392],[324,394],[333,401],[337,411],[337,421],[331,428],[320,430],[309,426],[304,416]],
+    [[[314,415,6],[317,426,5.4],[315,435,4.6],[311,441,3.6]],[[320,412,6.4],[326,424,5.8],[326,434,4.9],[321,441,3.8]],[[326,408,6.4],[333,420,5.8],[334,431,4.9],[329,438,3.8]],[[330,404,6],[338,415,5.4],[339,425,4.7],[335,432,3.7]],[[311,418,6.5],[306,427,5.6],[306,434,5],[310,439,4]]]);
+  const HOOK=handOf([207,242],[[206,229],[215,227],[225,227],[232,232],[235,242],[235,253],[232,262],[224,265],[213,259],[206,256]],
+    [[[224,258,6.3],[236,263,5.2],[243,267,4.4],[240,272,3.4]],[[227,251,6.3],[243,254,5.2],[251,260,4.5],[247,266,3.5]],[[227,242,6.4],[244,242,5.4],[254,248,4.7],[251,254,3.6]],[[224,233,6.2],[239,230,5.2],[249,234,4.5],[249,240,3.4]],[[211,255,6.8],[217,264,5.8],[226,270,4.9],[235,272,3.7]]]);
+  const OPEN=handOf([43,287],[[29,283],[33,271],[40,257],[44,244],[54,240],[65,246],[72,258],[74,269],[62,287],[55,297]],
+    [[[64,262,6.5],[70,257,5],[75,255,4.2],[79,254,3.2]],[[65,257,7.5],[73,247,5.6],[84,240,5.1],[95,238,3.7]],[[59,251,8],[66,238,6],[76,229,5.4],[88,222,3.5]],[[51,249,8.5],[55,234,6.8],[63,223,5.9],[74,214,3.4]],[[53,281,12],[69,276,8],[83,273,5.4],[98,271,3.9]]]);
+  const handMix=(A,B,k)=>({p:ptsMix(A.p,B.p,k),d:A.d.map((f,i)=>f.map((q,j)=>q.map((v,n)=>mix(v,B.d[i][j][n],k))))});
+  const HANDS=[GRIP,HOOK,HOOK,HOOK,HOOK,handMix(HOOK,OPEN,.55),OPEN];
   function armAt(u){                               // 자세 번호 u(소수)의 팔·손 — 자세 사이를 곡선으로 이어 관절이 호를 그림
     const i=Math.min(5,Math.floor(u)), t=u-i, at=(L,j)=>L[Math.max(0,Math.min(6,j))];
     const keys=ARM[0].map((_,j)=>[0,1,2].map(q=>crv(at(ARM,i-1)[j][q],at(ARM,i)[j][q],at(ARM,i+1)[j][q],at(ARM,i+2)[j][q],t)));
-    const A=HANDS[i], B=HANDS[i+1], k=t*t*(3-2*t);
-    return { keys, hand:{ p:ptsMix([A.p],[B.p],k)[0].concat(mix(A.p[2],B.p[2],k)), f:A.f.map((f,q)=>ptsMix(f,B.f[q],k)), t:ptsMix(A.t,B.t,k) } }; }
-  function drawHand(c,W,h,strap){
-    const o=p=>({x:W[0]+p[0],y:W[1]+p[1]}), limb=(pts,r)=>{ const s=sampleLimb(pts.map((p,i)=>{ const q=o(p); return [q.x,q.y,r*(1-.12*i)]; }),3);
-      c.fillStyle='#a8694a'; fillCaps(c,s.map(p=>({x:p.x,y:p.y,r:p.r+.9}))); c.fillStyle='#edbd9a'; fillCaps(c,s);
-      c.fillStyle='#fbdcc2'; fillCaps(c,s.map(p=>({x:p.x-p.r*.2,y:p.y-p.r*.3,r:p.r*.5}))); };
-    limb(h.f[3],4.4);
-    const P=o(h.p), body=[{x:W[0],y:W[1],r:W[2]-1.5},{x:mix(W[0],P.x,.5),y:mix(W[1],P.y,.5),r:mix(W[2],h.p[2],.5)-1},{x:P.x,y:P.y,r:h.p[2]}];
-    volume(c,body,SKIN,'#a8694a');
-    if(strap>0){ c.globalAlpha=strap; c.fillStyle='#23252e'; const K=o(h.f[1][0]);                  // 손가락 탭(검은 가죽): 손가락 밑에 깔림
-      c.beginPath(); c.ellipse(K.x+9,K.y+3,9,14,.1,0,7); c.fill(); c.globalAlpha=1; }
-    limb(h.f[2],4.9); limb(h.f[1],5.2); limb(h.f[0],5); limb(h.t,5);
-}
+    return { keys, hand:handMix(HANDS[i],HANDS[i+1],t*t*(3-2*t)) }; }
+  const SK={edge:'#b5775a',base:'#f0c2a2',lo:'#dfa283',hi:'#fbdcc5',tip:'#eda88c',line:'rgba(150,85,62,.42)'};
+  // 손가락 하나: 뿌리는 손등에 스며들고(윤곽선 없음), 끝으로 갈수록 가늘고 붉게. 마디엔 얕은 주름
+  function drawDigit(c,f,ox,oy,crease){
+    const s=sampleLimb(f.map(q=>[q[0]+ox,q[1]+oy,q[2]]),5), n=s.length, cut=s.slice(6);
+    c.fillStyle=SK.edge; fillCaps(c,cut.map(q=>({x:q.x,y:q.y,r:q.r+.55})));
+    c.fillStyle=SK.base; fillCaps(c,s);
+    c.save(); c.beginPath(); for(const q of s){ c.moveTo(q.x+q.r,q.y); c.arc(q.x,q.y,q.r,0,7); } c.clip();
+    for(let i=5;i<n;i++){ const k=Math.min(1,(i-4)/5), q=s[i];                                    // 아래쪽 그늘 → 본색 덧칠(부드러운 둥근 느낌)
+      c.globalAlpha=.5*k; c.fillStyle=SK.lo; c.beginPath(); c.arc(q.x+q.r*.35,q.y+q.r*.55,q.r*.75,0,7); c.fill(); }
+    c.globalAlpha=1; c.fillStyle=SK.base; fillCaps(c,s.slice(3).map(q=>({x:q.x-q.r*.22,y:q.y-q.r*.3,r:q.r*.78})));
+    const e=s[n-1], g=c.createRadialGradient(e.x,e.y,0,e.x,e.y,e.r*2.6); g.addColorStop(0,'rgba(232,140,112,.6)'); g.addColorStop(1,'rgba(232,140,112,0)'); c.fillStyle=g; c.fillRect(e.x-14,e.y-14,28,28);
+    c.restore();
+    if(crease) for(const i of [5,10]){ const q=s[i], a=s[i-1], b=s[i+1], d=Math.hypot(b.x-a.x,b.y-a.y)||1, nx=-(b.y-a.y)/d, ny=(b.x-a.x)/d, tx=ny, ty=-nx;
+      c.beginPath(); c.moveTo(q.x-nx*q.r*.6,q.y-ny*q.r*.6); c.quadraticCurveTo(q.x+tx*1.5,q.y+ty*1.5,q.x+nx*q.r*.3,q.y+ny*q.r*.3); c.strokeStyle=SK.line; c.lineWidth=.65; c.stroke(); } }
+  function palmFill(c,P,x0,y0,x1,y1){              // 손등·손바닥: 한 덩어리 + 은은한 명암
+    blob(c,P,SK.base); c.save(); c.clip();
+    const glow=(x,y,R,a,b)=>{ const g=c.createRadialGradient(x,y,0,x,y,R); g.addColorStop(0,a); g.addColorStop(1,b); c.fillStyle=g; c.fillRect(x-R,y-R,R*2,R*2); };
+    glow(x0,y0,24,'rgba(255,232,214,.85)','rgba(255,232,214,0)'); glow(x1,y1,17,'rgba(205,135,102,.45)','rgba(205,135,102,0)'); c.restore(); }   // 경계 없이 번지는 빛과 그늘
+  function drawHand(c,W,h,strap,open){
+    const X=W[0], Y=W[1], P=h.p.map(q=>[q[0]+X,q[1]+Y]), wd=Math.hypot(P[4][0]-X,P[4][1]-Y)||1, wr={x:X+(P[4][0]-X)/wd*7,y:Y+(P[4][1]-Y)/wd*7,r:W[2]-2.5};
+    // 전체 실루엣 테두리 한 번 → 손가락끼리·손등이 한 몸으로 보임
+    c.beginPath(); smooth(c,P,true); c.strokeStyle=SK.edge; c.lineWidth=1.6; c.stroke();
+    drawDigit(c,h.d[0],X,Y,false);
+    if(strap>0){ const m=h.d[2]; c.globalAlpha=strap; c.fillStyle='#262833'; c.beginPath(); c.ellipse(X+m[1][0]+1,Y+m[1][1]+5,7,11,.15,0,7); c.fill(); c.globalAlpha=1; }   // 손가락 탭(가죽)
+    for(const i of [1,2,3]) drawDigit(c,h.d[i],X,Y,true);
+    c.fillStyle=SK.base; c.beginPath(); c.arc(wr.x,wr.y,wr.r,0,7); c.fill();
+    palmFill(c,P,P[2][0],P[2][1],P[7][0]-2,P[7][1]+3);
+    // 손가락 사이 골: 손등 쪽으로 스며드는 짧은 선 / 손등 관절의 옅은 그늘
+    for(const [a,b] of [[1,2],[2,3]]){ const p0=h.d[a][0], q0=h.d[b][0], p1=h.d[a][1], q1=h.d[b][1];
+      const m0=[X+(p0[0]+q0[0])/2,Y+(p0[1]+q0[1])/2], m1=[X+(p1[0]+q1[0])/2,Y+(p1[1]+q1[1])/2];
+      line(c,[[mix(m0[0],m1[0],.35),mix(m0[1],m1[1],.35)],[mix(m0[0],m1[0],.75),mix(m0[1],m1[1],.75)]],'rgba(170,100,75,.4)',1.1); }
+    if(open>0){ c.globalAlpha=open;                // 펼친 손: 손바닥 오목한 그늘과 엄지 두덩
+const hx=X+24, hy=Y-28, hg=c.createRadialGradient(hx,hy,1,hx,hy,13); hg.addColorStop(0,'rgba(195,120,92,.5)'); hg.addColorStop(1,'rgba(195,120,92,0)'); c.fillStyle=hg; c.fillRect(hx-13,hy-13,26,26);
+      line(c,[[16,-40],[13,-27],[18,-15],[14,-5]].map(q=>[q[0]+X,q[1]+Y]),'rgba(170,100,75,.5)',1.1); c.globalAlpha=1; }
+    drawDigit(c,h.d[4],X,Y,open>.5);
+    if(open>0){ const q=h.d[4][3]; c.globalAlpha=open; c.fillStyle='#fbe3d6'; c.beginPath(); c.ellipse(X+q[0]+.6,Y+q[1]-1.4,2.6,1.6,-.1,0,7); c.fill(); c.globalAlpha=1; } }   // 엄지 손톱
 
   // ── 몸·옷 윤곽(자세 셋이 같은 점 순서) ──
   const BODY=[
@@ -5037,7 +5065,10 @@ function startArchery(el){
       c.fillStyle='#8e93a0'; fillCaps(c,ag.slice(1,4).map(q=>({x:q.x,y:q.y+1,r:q.r*.72})));
       c.fillStyle='#b9bdc8'; fillCaps(c,ag.slice(1,4).map(q=>({x:q.x,y:q.y-q.r*.3,r:q.r*.34}))); }
     const FW=fk[3], hx=gx, hy=gy;
-    volume(c,[{x:FW[0],y:FW[1],r:10},{x:mix(FW[0],hx,.55),y:mix(FW[1],hy,.5)-2,r:12},{x:hx-3,y:hy-1,r:12}],SKIN,'#a8694a');
+    { const G=[[-27,-11],[-20,-22],[-10,-27],[1,-24],[7,-13],[6,4],[-3,15],[-14,18],[-26,10]].map(q=>[q[0]+hx,q[1]+hy]);   // 손등 → 엄지 두덩이 손잡이를 감쌈
+      c.fillStyle=SK.edge; fillCaps(c,[{x:FW[0],y:FW[1],r:11},{x:hx-14,y:hy-3,r:13}]); c.fillStyle=SK.base; fillCaps(c,[{x:FW[0],y:FW[1],r:10.4},{x:hx-14,y:hy-3,r:12.4}]);
+      palmFill(c,G,hx-18,hy-24,hx-6,hy+18); c.strokeStyle=SK.edge; c.lineWidth=1; c.beginPath(); smooth(c,G.slice(1,8),false); c.stroke();
+      line(c,[[hx-16,hy-13],[hx-8,hy-9],[hx-3,hy-1]],'rgba(170,100,75,.4)',1.2); }
 
     // ── 활 몸통 ──
     c.save(); c.translate(gx,gy); c.rotate(roll);
@@ -5060,9 +5091,11 @@ function startArchery(el){
     line(c,[[3,34],[38,42],[78,58]],'#0f1428',8); line(c,[[4,32],[38,40],[76,55]],'rgba(130,145,200,.6)',1.6); c.fillStyle='#0f1428'; c.beginPath(); c.arc(79,58,5.5,0,7); c.fill();   // 앞 안정기
     c.restore();
     // 활 쥔 손가락(손잡이 앞으로 감김) + 손가락 끈
-    { const op=rel?Math.min(1,rt/200)*3:0;
-      for(let i=0;i<4;i++){ const y=hy-6+i*7.4, s=[{x:hx+4,y,r:4.6},{x:hx+10+op-(i===3?2:0),y:y+2,r:4.3},{x:hx+7+op,y:y+5,r:3.6}];
-        c.fillStyle='#a8694a'; fillCaps(c,s.map(q=>({x:q.x,y:q.y,r:q.r+.8}))); c.fillStyle='#efc09e'; fillCaps(c,s); }
+    { const op=rel?Math.min(1,rt/200)*2.5:0; c.save(); c.beginPath(); c.rect(hx+6.2,hy-40,60,90); c.clip();   // 손잡이 뒤에서 감아 나온 부분만 보임
+            // 아래 손가락부터 겹쳐 쌓고 검지가 맨 위
+      for(const [f,o] of [[[[2,13,4.6],[8,13,4.6],[10,17,4.1],[6,20,3.2]],1.2],[[[2,6,5],[10,5,5],[13,10,4.5],[9,14,3.5]],1],[[[2,-2,5.2],[11,-4,5.3],[15,2,4.8],[11,7,3.7]],.8],[[[1,-11,5],[9,-14,5.2],[15,-9,4.9],[14,-2,3.8]],.6]])
+        drawDigit(c,f.map((q,i)=>[q[0]+op*o*i/3,q[1],q[2]]),hx,hy,true);
+      c.restore();
       line(c,[[hx-8,hy-10],[hx+8,hy-9],[hx+13,hy+2]],'#20232e',3); }
 
     // ── 바지·허리띠 ──
@@ -5152,7 +5185,7 @@ function startArchery(el){
       for(const [da,L] of [[-.75,.8],[-.3,1.05],[.2,1],[.7,.75]]){ const r=E[2]*L, x=ma+da;
         line(c,[o,[o[0]+Math.cos(x+.12)*r*.55,o[1]+Math.sin(x+.12)*r*.55],[o[0]+Math.cos(x)*r,o[1]+Math.sin(x)*r]],`rgba(110,120,168,${.38*bend})`,2); } }
     line(c,across(16,.15,.95,3),'rgba(110,120,168,.3)',1.6); line(c,across(19,.1,.95,3),'rgba(110,120,168,.3)',1.6);
-    drawHand(c,W,arm.hand,u<1?es(u):rel?1-es((u-4.6)):1);
+    drawHand(c,W,arm.hand,u<1?es(u):rel?1-es((u-4.6)):1,u>5?es(u-5):0);
     { const q=across(23,-1.02,1.02,-2); line(c,q,'#20232e',7); line(c,across(23,-.5,.4,-2),'#7c8294',2); }                       // 손목 끈
 
     // ── 화살통(허리 왼쪽, 카메라 가까이) ──
