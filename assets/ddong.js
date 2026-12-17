@@ -5,10 +5,11 @@
 //  · 땅에 떨어진 똥 1개 = 1점. 시간이 갈수록 똥이 많아지고 빨라진다(15초마다 단계 +1).
 //  · 💢 분노 타임: 20초부터 25초마다 5초 동안, 구름이 빨개지며 한 칸만 비운 '똥 줄'을 연달아 쏟는다. 다 버티면 +10.
 //  · 똥 종류: 보통 / 꼬마똥(작고 빠름) / 왕똥(크고 느림) / 갈래똥(중간에 세 갈래로 터짐, 4단계부터).
-//  · 아이템(가끔 떨어짐, 몸으로 받으면 가운데 칸에 보관 — 1개만, 새로 받으면 바뀜):
-//      🧻 휴지 방패: 8초 동안 똥 한 번을 막아 준다
-//      ⏳ 모래시계: 5초 동안 모든 똥이 느려진다
-//      🚽 변기 물: 화면의 똥을 싹 내려보낸다(내려간 똥도 점수)
+//  · 아이템 14종(DD_ITEMS). 몸으로 받는다. 테두리 색: 노랑=보관, 초록=바로 효과, 보라=함정.
+//      보관(2개까지, 가운데를 눌러 앞의 것부터 사용): 🧻 방패 ⏳ 느리게 🚽 싹 내리기 ☂️ 우산 ⭐ 무적 🧲 자석 🌿 나뭇가지(구름을 화나게 해 분노 타임, 버티면 +30)
+//      바로 효과: 🍬 작아지기 👟 빨라지기 ×2 점수 두 배 ❤️ 목숨 +1(목숨 3 방식에서 잃었을 때만) 🪙 동전 +2(늘 떨어짐)
+//                  🎀 리본(행복 타임 8초: 똥이 멎고 하트 +1·동전 +2 가 쏟아짐)
+//      함정: 🍌 바나나(미끌미끌, 2단계부터)
 //  · 방식: 💩 한 방(한 번 맞으면 끝) / ❤️ 목숨 3개(맞으면 잠깐 무적).
 // 기록 키: ddong_1(한 방), ddong_3(목숨 3) — best = 점수.
 // 이 파일은 app.js 보다 먼저 읽힌다 — app.js 의 함수(recordStat·getStat·sfxCtx 등)는 실행 시점에만 쓴다.
@@ -52,6 +53,7 @@ function ddSnd(kind) {
     case 'splat': noise('lowpass', 380, 0.07, 0.09); break;
     case 'hit':   noise('lowpass', 600, 0.35, 0.25); tone('square', 220, 0.12, 0.35, 70); break;
     case 'item':  tone('square', 660, 0.07, 0.08); tone('square', 990, 0.07, 0.1, null, 0.07); break;
+    case 'coin':  tone('square', 1245, 0.035, 0.05); tone('square', 1661, 0.035, 0.08, null, 0.04); break;
     case 'use':   tone('triangle', 520, 0.16, 0.25, 1040); break;
     case 'flush': noise('bandpass', 900, 0.3, 0.7); tone('sine', 300, 0.12, 0.6, 90); break;
     case 'block': tone('triangle', 1200, 0.15, 0.18, 600); break;
@@ -83,8 +85,10 @@ function startDdong(el) {
       <button class="btn primary ft-go">시작!</button>
       <div class="sd-help">화면 <b>왼쪽·오른쪽</b>을 누르고 있으면 그쪽으로 움직여요.<br>
         <b>가운데</b>를 톡 누르면 모아 둔 아이템을 써요.<br>
-        🧻 방패 · ⏳ 느리게 · 🚽 싹 내리기<br>
         💢 <b>분노 타임</b>엔 똥 줄의 빈칸으로 쏙!</div>
+      <details class="dd-items"><summary>🎁 아이템 14가지 보기</summary>${[['hold', '🟡 모아 뒀다 써요 (2개까지)'], ['now', '🟢 받으면 바로 효과'], ['bad', '🟣 함정! 피하세요']].map(([c, h]) =>
+        `<h4>${h}</h4>${Object.values(DD_ITEMS).filter(i => i.cls === c).map(i =>
+          `<div class="dd-it"><i>${i.emoji}</i><b>${i.name}</b><span>${i.desc}</span></div>`).join('')}`).join('')}</details>
     </div>`;
     el.querySelectorAll('.ft-seg button').forEach(b => b.onclick = () => {
       mode = b.dataset.v; try { localStorage.setItem('dd-mode', mode); } catch {} render();
@@ -97,11 +101,24 @@ function startDdong(el) {
 
 // ── 게임 ──
 const DD = { LW: 360, LH: 620, GROUND: 560, PW: 34, PH: 46 };
+// cls: hold 보관 · now 바로 효과 · bad 함정 / w: 나올 비중 / from: 나오기 시작하는 단계 / sec: 지속 시간
 const DD_ITEMS = {
-  shield: { emoji: '🧻', name: '휴지 방패' },
-  slow:   { emoji: '⏳', name: '모래시계' },
-  flush:  { emoji: '🚽', name: '변기 물' },
+  shield:   { cls: 'hold', emoji: '🧻', name: '휴지 방패',   desc: '8초 동안 똥을 한 번 막아요', w: 10, from: 1, sec: 8 },
+  slow:     { cls: 'hold', emoji: '⏳', name: '모래시계',    desc: '5초 동안 똥이 느려져요', w: 9, from: 1, sec: 5 },
+  flush:    { cls: 'hold', emoji: '🚽', name: '변기 물',     desc: '화면의 똥을 싹 내려요', w: 8, from: 1 },
+  umbrella: { cls: 'hold', emoji: '☂️', name: '튼튼 우산',   desc: '6초 동안 머리 위 똥을 튕겨요', w: 9, from: 1, sec: 6 },
+  star:     { cls: 'hold', emoji: '⭐', name: '무적 별',     desc: '4초 무적! 부딪히면 +1점', w: 5, from: 2, sec: 4 },
+  magnet:   { cls: 'hold', emoji: '🧲', name: '왕자석',      desc: '7초 동안 동전을 끌어와요', w: 8, from: 1, sec: 7 },
+  branch:   { cls: 'hold', emoji: '🌿', name: '나뭇가지',    desc: '구름을 콕! 화난 구름을 버티면 +30', w: 6, from: 2 },
+  small:    { cls: 'now',  emoji: '🍬', name: '꼬마 사탕',   desc: '8초 동안 몸이 작아져요', w: 9, from: 1, sec: 8 },
+  shoes:    { cls: 'now',  emoji: '👟', name: '번개 운동화', desc: '8초 동안 빨리 달려요', w: 8, from: 1, sec: 8 },
+  dbl:      { cls: 'now',  emoji: '×2', name: '점수 두 배',  desc: '10초 동안 점수가 두 배', w: 8, from: 1, sec: 10 },
+  heart:    { cls: 'now',  emoji: '❤️', name: '하트',        desc: '목숨 +1 (목숨 3에서만)', w: 8, from: 1 },
+ribbon:   { cls: 'now',  emoji: '🎀', name: '행복 리본',   desc: '똥이 멎고 하트·동전 비가 8초!', w: 7, from: 1 },
+  coin:     { cls: 'now',  emoji: '💰', name: '동전',        desc: '+2점, 자주 떨어져요', w: 0, from: 1 },
+  banana:   { cls: 'bad',  emoji: '🍌', name: '바나나 껍질', desc: '4초 동안 미끌미끌해요', w: 8, from: 2, sec: 4 },
 };
+const DD_HOLD = 2;   // 보관 칸 수
 
 function runDdong(el, modeK) {
   ddLeave();
@@ -137,7 +154,9 @@ function runDdong(el, modeK) {
     px: LW / 2, vx: 0, face: 1, walk: 0, inv: 0,
     poops: [], items: [], splats: [], pops: [], parts: [],
     spawnT: 0.6, itemT: 8 + Math.random() * 4,
-    held: null, shield: 0, slow: 0,
+    held: [], lastItems: [], loot: [], coinT: 2, happy: 0, poked: false,
+    shield: 0, slow: 0, umbrella: 0, star: 0, magnet: 0, small: 0, shoes: 0, dbl: 0, banana: 0,   // 남은 시간(초)
+    size: 1,
     fury: 0, furyNext: 20, furyRowT: 0, furyGap: LW / 2, furyHit: false,
     cloudX: LW / 2, cloudShake: 0, flash: 0, shake: 0,
     raf: 0, last: 0, paused: false,
@@ -179,17 +198,42 @@ function runDdong(el, modeK) {
   };
 
   function useItem() {
-    if (G.phase !== 'play' || !G.held) return;
-    const it = G.held; G.held = null;
-    if (it === 'shield') { G.shield = 8; ddSnd('use'); pop('🧻 방패!', G.px, GROUND - 80); }
-    else if (it === 'slow') { G.slow = 5; ddSnd('use'); pop('⏳ 느리게~', G.px, GROUND - 80); }
-    else if (it === 'flush') {
+    if (G.phase !== 'play' || !G.held.length) return;
+    if (G.held[0] === 'branch' && (G.fury > 0 || G.happy > 0)) { pop('지금은 못 써요', G.px, GROUND - 80); return; }
+    const it = G.held.shift(), I = DD_ITEMS[it];
+    if (it === 'branch') { startFury(true); return; }
+    if (it === 'flush') {
       ddSnd('flush');
-      const n = G.poops.length;
       for (const p of G.poops) burst(p.x, p.y, 4, '#60a5fa');
-      G.poops = []; G.score += n; G.flash = 0.35;
+      const n = addScore(G.poops.length);
+      G.poops = []; G.flash = 0.35;
       pop(`🚽 쏴아~ +${n}`, LW / 2, LH * 0.4, true);
+      return;
     }
+    G[it] = I.sec; ddSnd(it === 'star' ? 'bonus' : 'use');
+    if (it === 'magnet') G.coinT = 0.2;
+    pop(`${I.emoji} ${I.name}!`, G.px, GROUND - 80);
+  }
+  function addScore(n) { const v = G.dbl > 0 ? n * 2 : n; G.score += v; return v; }
+  function startFury(poked) {
+    G.fury = 5; G.furyRowT = 0.6; G.furyHit = false; G.furyGap = G.px; G.cloudShake = 5; G.poked = !!poked;
+    ddSnd('fury'); pop(poked ? '🌿 콕! 누가 찔렀어?!' : '💢 분노 타임!', LW / 2, LH * 0.3, true);
+  }
+  // 몸에 닿은 아이템
+  function takeItem(it) {
+    const I = DD_ITEMS[it.k];
+    if (it.k === 'ribbon') {                        // 행복 타임: 똥을 싹 치우고 하트·동전 비
+      for (const p of G.poops) burst(p.x, p.y, 3, '#f9a8d4');
+      G.poops = []; G.happy = 8; G.coinT = 0; G.fury = 0; G.furyNext = Math.max(G.furyNext, G.t + 18);
+      ddSnd('bonus'); pop('💛 하트 비가 내려요!', LW / 2, LH * 0.3, true); return;
+    }
+    if (I.cls === 'hold') {
+      if (G.held.length >= DD_HOLD) G.held.pop();     // 꽉 차면 뒤의 것과 바꿈
+      G.held.push(it.k); ddSnd('item'); pop(`${I.emoji} ${I.name}`, G.px, GROUND - 80); return;
+    }
+    if (it.k === 'heart') { G.lives = Math.min(M.lives, G.lives + 1); ddSnd('bonus'); pop('❤️ 목숨 +1', G.px, GROUND - 80); return; }
+    G[it.k] = I.sec; ddSnd(I.cls === 'bad' ? 'block' : 'use');
+    pop(it.k === 'banana' ? '🍌 미끌미끌~!' : it.k === 'small' ? '🍬 작아졌다!' : it.k === 'shoes' ? '👟 슝슝!' : '점수 두 배!', G.px, GROUND - 80);
   }
 
   // ── 생성 ──
@@ -232,9 +276,15 @@ function runDdong(el, modeK) {
     }
   }
   function spawnItem() {
-    const ks = Object.keys(DD_ITEMS);
-    G.items.push({ k: ks[Math.floor(Math.random() * ks.length)], x: 24 + Math.random() * (LW - 48), y: 70, vy: 130, t: 0 });
+    const ok = Object.keys(DD_ITEMS).filter(k => { const I = DD_ITEMS[k];
+      return I.w && stage() >= I.from && !G.lastItems.includes(k) && (k !== 'heart' || G.lives < M.lives); });   // 방금 나온 두 가지는 빼고
+    let n = Math.random() * ok.reduce((a, k) => a + DD_ITEMS[k].w, 0), pick = ok[0];
+    for (const k of ok) { n -= DD_ITEMS[k].w; if (n <= 0) { pick = k; break; } }
+    G.lastItems = [pick, ...G.lastItems].slice(0, 2);
+    dropItem(pick);
   }
+  function dropItem(k) { G.items.push({ k, x: 24 + Math.random() * (LW - 48), y: 70, vy: 130, t: 0 }); }
+  function dropLoot(k) { G.loot.push({ k, x: 14 + Math.random() * (LW - 28), y: 60, vy: 170 + Math.random() * 60, t: Math.random() * 6, hue: Math.floor(Math.random() * 3) }); }
   function pop(text, x, y, big) { G.pops.push({ text, x, y, t: 0, big }); }
   function burst(x, y, n, col) {
     for (let i = 0; i < n; i++) G.parts.push({ x, y, vx: (Math.random() - 0.5) * 220, vy: -60 - Math.random() * 180, t: 0, col, r: 2 + Math.random() * 3 });
@@ -242,6 +292,7 @@ function runDdong(el, modeK) {
 
   // ── 진행 ──
   function hitPlayer(p) {
+    if (G.star > 0) { ddSnd('splat'); burst(p.x, p.y, 8, '#fde047'); addScore(1); return true; }
     if (G.inv > 0) return false;
     if (G.shield > 0) {
       G.shield = 0; ddSnd('block'); burst(p.x, p.y, 8, '#f8fafc'); pop('막았다!', G.px, GROUND - 70);
@@ -276,13 +327,15 @@ function runDdong(el, modeK) {
     if (G.phase !== 'play') return;
 
     G.t += dt;
-    G.inv = Math.max(0, G.inv - dt); G.shield = Math.max(0, G.shield - dt); G.slow = Math.max(0, G.slow - dt);
+    G.inv = Math.max(0, G.inv - dt); 
+    for (const k in DD_ITEMS) if (DD_ITEMS[k].sec) G[k] = Math.max(0, G[k] - dt);
+    G.size += ((G.small > 0 ? 0.55 : 1) - G.size) * Math.min(1, dt * 10);
 
     // 아이 이동 — 살짝 가속해서 톡톡 눌러 미세 조정도 된다
     const dir = moveDir();
-    const vmax = 250 + Math.min(70, G.t * 0.6);
-    if (dir) { G.vx += dir * 2200 * dt; G.vx = Math.max(-vmax, Math.min(vmax, G.vx)); G.face = dir; G.walk += dt * 12; }
-    else { G.vx *= Math.pow(0.0005, dt); if (Math.abs(G.vx) < 5) G.vx = 0; }
+    const vmax = (250 + Math.min(70, G.t * 0.6)) * (G.shoes > 0 ? 1.4 : 1), slip = G.banana > 0;
+    if (dir) { G.vx += dir * (slip ? 650 : G.shoes > 0 ? 3200 : 2200) * dt; G.vx = Math.max(-vmax, Math.min(vmax, G.vx)); G.face = dir; G.walk += dt * 12; }
+    else { G.vx *= Math.pow(slip ? 0.45 : 0.0005, dt); if (Math.abs(G.vx) < 5) G.vx = 0; }
     G.px += G.vx * dt;
     if (G.px < PW / 2) { G.px = PW / 2; G.vx = 0; }
     if (G.px > LW - PW / 2) { G.px = LW - PW / 2; G.vx = 0; }
@@ -291,16 +344,19 @@ function runDdong(el, modeK) {
     G.cloudX = LW / 2 + Math.sin(G.t * 0.7) * 50;
 
     // 분노 타임
-    if (G.fury > 0) {
+    if (G.happy > 0) {                              // 행복 타임: 똥은 안 나옴
+      G.happy -= dt; G.coinT -= dt;
+      while (G.coinT <= 0 && G.happy > 1) { dropLoot(Math.random() < 0.6 ? 'love' : 'coin'); G.coinT += 0.07; }
+      if (G.happy <= 0) { G.happy = 0; G.spawnT = 0.8; G.coinT = 2; }
+    } else if (G.fury > 0) {
       G.fury -= dt; G.furyRowT -= dt;
       if (G.furyRowT <= 0 && G.fury > 0.8) { spawnFuryRow(); G.furyRowT = Math.max(0.62, 0.95 - stage() * 0.03); }
       if (G.fury <= 0) {
         G.furyNext = G.t + 25;
-        if (!G.furyHit) { G.score += 10; ddSnd('bonus'); pop('분노 버티기 +10', LW / 2, LH * 0.35, true); }
+        if (!G.furyHit) { const n = addScore(G.poked ? 30 : 10); ddSnd('bonus'); pop(`${G.poked ? '찌르고도 버텼다' : '분노 버티기'} +${n}`, LW / 2, LH * 0.35, true); }
       }
     } else if (G.t >= G.furyNext) {
-      G.fury = 5; G.furyRowT = 0.6; G.furyHit = false; G.furyGap = G.px; G.cloudShake = 5;
-      ddSnd('fury'); pop('💢 분노 타임!', LW / 2, LH * 0.3, true);
+      startFury(false);
     } else {
       // 보통 똥
       G.spawnT -= dt;
@@ -312,29 +368,37 @@ function runDdong(el, modeK) {
     }
 
     // 아이템
-    G.itemT -= dt;
-    if (G.itemT <= 0) { spawnItem(); G.itemT = 9 + Math.random() * 6; }
+    if (!G.happy) {
+      G.itemT -= dt;
+      if (G.itemT <= 0) { spawnItem(); G.itemT = 6 + Math.random() * 4; }
+      G.coinT -= dt;
+      if (G.coinT <= 0) { dropLoot('coin'); G.coinT = G.magnet > 0 ? 0.35 : 1.6 + Math.random() * 1.6; }
+    }
 
     const sk = G.slow > 0 ? 0.45 : 1;
-    const top = GROUND - PH, hx = PW / 2 - 5;   // 판정은 몸보다 살짝 좁게(억울하지 않게)
+    const top = GROUND - PH * G.size, hx = (PW / 2 - 5) * G.size;   // 판정은 몸보다 살짝 좁게(억울하지 않게)
 
     // 똥
     const born = [];
     for (const p of G.poops) {
+      if (p.bounced) p.vy += 900 * sk * dt;          // 우산에 튕긴 똥: 포물선으로 날아가 떨어짐(맞아도 괜찮음)
       p.y += p.vy * sk * dt; p.x += p.vx * sk * dt; p.rot += p.spin * dt;
-      if (p.type === 'split' && p.y >= p.splitY) {
+      if (p.type === 'split' && !p.bounced && p.y >= p.splitY) {
         p.dead = true; burst(p.x, p.y, 5, '#a16207'); ddSnd('splat');
         for (const vx of [-90, 0, 90]) born.push(['mini', p.x, { y: p.y, vy: p.vy * 1.05, vx }]);
         continue;
       }
       if (p.x < p.r) { p.x = p.r; p.vx = Math.abs(p.vx); }
       if (p.x > LW - p.r) { p.x = LW - p.r; p.vx = -Math.abs(p.vx); }
+      if (G.umbrella > 0 && !p.bounced && p.vy > 0 && Math.abs(p.x - G.px) < 34 + p.r * 0.5 && p.y + p.r > top - 22 && p.y < top + 8) {
+        p.bounced = true; p.vy = -(230 + Math.random() * 90); p.vx = ((p.x - G.px) * 4 || 60) + (Math.random() - 0.5) * 80; p.spin *= 6; ddSnd('splat');
+      }
       // 아이와 부딪힘(원 ↔ 사각형)
       const cx = Math.max(G.px - hx, Math.min(G.px + hx, p.x)), cy = Math.max(top + 6, Math.min(GROUND, p.y));
       const dx = p.x - cx, dy = p.y - cy;
-      if (dx * dx + dy * dy < (p.r * 0.82) ** 2 && hitPlayer(p)) { p.dead = true; if (G.phase !== 'play') return; continue; }
+      if (!p.bounced && dx * dx + dy * dy < (p.r * 0.82) ** 2 && hitPlayer(p)) { p.dead = true; if (G.phase !== 'play') return; continue; }
       if (p.y + p.r * 0.6 >= GROUND) {
-        p.dead = true; G.score++;
+        p.dead = true; addScore(1);
         G.splats.push({ x: p.x, r: p.r, t: 0 });
         if (Math.random() < 0.35) ddSnd('splat');
       }
@@ -344,13 +408,27 @@ function runDdong(el, modeK) {
 
     // 아이템 줍기
     for (const it of G.items) {
-      it.t += dt; it.y += it.vy * dt;
-      if (Math.abs(it.x - G.px) < PW / 2 + 12 && it.y > top - 12 && it.y < GROUND + 4) {
-        it.dead = true; G.held = it.k; ddSnd('item');
-        pop(`${DD_ITEMS[it.k].emoji} ${DD_ITEMS[it.k].name}`, G.px, GROUND - 80);
+      it.t += dt;
+      const dx = G.px - it.x, dy = GROUND - PH * 0.6 - it.y, d = Math.hypot(dx, dy) || 1;
+      if (G.magnet > 0 && DD_ITEMS[it.k].cls !== 'bad' && it.y > 110) { it.x += dx / d * 330 * dt; it.y += dy / d * 330 * dt; }   // 자석: 함정 빼고 끌려옴
+      else it.y += it.vy * dt;
+      if (Math.abs(it.x - G.px) < PW / 2 * G.size + 12 && it.y > top - 12 && it.y < GROUND + 4) {
+        it.dead = true; takeItem(it);
       } else if (it.y > GROUND + 10) it.dead = true;
     }
     G.items = G.items.filter(i => !i.dead);
+
+    // 동전·하트
+    for (const c of G.loot) {
+      c.t += dt;
+      const dx = G.px - c.x, dy = GROUND - PH * 0.6 - c.y, d = Math.hypot(dx, dy) || 1;
+      if (G.magnet > 0 && c.y > 110) { c.x += dx / d * 360 * dt; c.y += dy / d * 360 * dt; } else c.y += c.vy * dt;
+      if (Math.abs(c.x - G.px) < PW / 2 * G.size + 10 && c.y > top - 10 && c.y < GROUND + 4) {
+        c.dead = true; addScore(c.k === 'coin' ? 2 : 1); burst(c.x, c.y, 3, c.k === 'coin' ? '#fde047' : '#fb7185');
+        if (G.t - (G.ching || -1) > 0.07) { G.ching = G.t; ddSnd('coin'); }
+      } else if (c.y > GROUND + 6) c.dead = true;
+    }
+    G.loot = G.loot.filter(c => !c.dead);
   }
 
   function gameOver() {
@@ -403,14 +481,20 @@ function runDdong(el, modeK) {
     g.restore();
   }
 
+  function ddIcon(k, x, y, size) {
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = k === 'dbl' ? '#dc2626' : '#111';
+    g.font = `${k === 'dbl' ? '900 ' : ''}${size}px system-ui`; g.fillText(DD_ITEMS[k].emoji, x, y);
+  }
+
   function drawCloud() {
     const fury = G.fury > 0;
     const sx = G.cloudShake > 0 && fury ? (Math.random() - 0.5) * 6 : 0;
     const x = G.cloudX + sx, y = 38;
     // 구름 띠(화면 전체) + 가운데 큰 얼굴 구름
-    g.fillStyle = fury ? '#7f1d1d' : '#64748b';
+    const joy = G.happy > 0;
+    g.fillStyle = fury ? '#7f1d1d' : joy ? '#fda4af' : '#64748b';
     for (let i = -1; i < 9; i++) { g.beginPath(); g.arc(i * 46 + ((G.t * 8) % 46), 18, 30, 0, Math.PI * 2); g.fill(); }
-    g.fillStyle = fury ? '#b91c1c' : '#94a3b8';
+    g.fillStyle = fury ? '#b91c1c' : joy ? '#fecdd3' : '#94a3b8';
     for (const [dx, dy, r] of [[-52, 6, 26], [-24, -6, 32], [12, -10, 36], [48, 0, 28], [0, 12, 30], [-36, 16, 22], [36, 16, 22]]) {
       g.beginPath(); g.arc(x + dx, y + dy, r, 0, Math.PI * 2); g.fill();
     }
@@ -421,6 +505,7 @@ function runDdong(el, modeK) {
     g.fillStyle = '#111';
     g.beginPath(); g.arc(x - 16 + look, y + 6, 3.5, 0, Math.PI * 2); g.arc(x + 16 + look, y + 6, 3.5, 0, Math.PI * 2); g.fill();
     g.strokeStyle = '#111'; g.lineWidth = fury ? 4 : 3; g.lineCap = 'round';
+    if (joy) { g.beginPath(); g.arc(x, y + 14, 10, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke(); g.fillStyle = 'rgba(244,63,94,.4)'; g.beginPath(); g.arc(x - 30, y + 14, 6, 0, Math.PI * 2); g.arc(x + 30, y + 14, 6, 0, Math.PI * 2); g.fill(); return; }
     g.beginPath(); g.moveTo(x - 27, y - 8 - (fury ? 3 : 0)); g.lineTo(x - 8, y - 2); g.moveTo(x + 27, y - 8 - (fury ? 3 : 0)); g.lineTo(x + 8, y - 2); g.stroke();
     g.beginPath();
     if (fury) { g.ellipse(x, y + 22, 9, 6, 0, 0, Math.PI * 2); g.fillStyle = '#111'; g.fill(); }
@@ -432,11 +517,22 @@ function runDdong(el, modeK) {
     const x = G.px, base = GROUND;
     if (G.inv > 0 && Math.floor(G.inv * 12) % 2 === 0 && G.phase === 'play') return;
     const step = G.vx ? Math.sin(G.walk) : 0;
-    g.save(); g.translate(x, base);
+    if (G.star > 0) {                              // 무적: 무지개 빛
+      const a = performance.now() / 4; g.save(); g.globalAlpha = G.star < 1 && Math.floor(G.star * 10) % 2 ? 0.25 : 0.6;
+      for (let i = 0; i < 4; i++) { g.strokeStyle = `hsl(${(a + i * 70) % 360},95%,62%)`; g.lineWidth = 4; g.beginPath(); g.ellipse(x, base - 25 * G.size, (22 + i * 4) * G.size, (31 + i * 4) * G.size, 0, 0, Math.PI * 2); g.stroke(); }
+      g.restore();
+    }
+    if (G.magnet > 0) { const k = (performance.now() / 700) % 1; g.strokeStyle = `rgba(248,113,113,${k * 0.6})`; g.lineWidth = 2; g.beginPath(); g.arc(x, base - 26, 80 - k * 55, 0, Math.PI * 2); g.stroke(); }
+    g.save(); g.translate(x, base); g.scale(G.size, G.size);
+    if (G.banana > 0) g.rotate(Math.sin(performance.now() / 110) * 0.16);
+    if (G.shoes > 0 && Math.abs(G.vx) > 60) {       // 달릴 때 바람 줄
+      g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2; for (const y of [-10, -22, -34]) { g.beginPath(); g.moveTo(-G.face * 20, y); g.lineTo(-G.face * 36, y); g.stroke(); }
+    }
     g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(0, 2, 18, 4, 0, 0, Math.PI * 2); g.fill();
     // 다리
     g.strokeStyle = '#1e3a8a'; g.lineWidth = 6; g.lineCap = 'round';
     g.beginPath(); g.moveTo(-5, -16); g.lineTo(-5 - step * 4, -2); g.moveTo(5, -16); g.lineTo(5 + step * 4, -2); g.stroke();
+    if (G.shoes > 0) { g.strokeStyle = '#ef4444'; g.lineWidth = 6; g.beginPath(); g.moveTo(-6 - step * 4, -2); g.lineTo(-3 - step * 4 + G.face * 3, -2); g.moveTo(4 + step * 4, -2); g.lineTo(7 + step * 4 + G.face * 3, -2); g.stroke(); }
     // 몸
     g.fillStyle = '#facc15'; g.beginPath(); g.roundRect ? g.roundRect(-11, -32, 22, 18, 6) : g.rect(-11, -32, 22, 18); g.fill();
     // 팔(머리를 감싸는 자세)
@@ -449,6 +545,12 @@ function runDdong(el, modeK) {
     g.beginPath(); g.arc(-3.5 + G.face * 1.5, -41, 1.4, 0, Math.PI * 2); g.arc(3.5 + G.face * 1.5, -41, 1.4, 0, Math.PI * 2); g.fill();
     g.strokeStyle = '#111'; g.lineWidth = 1.2; g.beginPath(); g.arc(G.face * 1.5, -36, 2.2, 0, Math.PI * 2); g.stroke();   // '헉' 입
     g.restore();
+    if (G.umbrella > 0 && !(G.umbrella < 1 && Math.floor(G.umbrella * 10) % 2)) {   // 우산(끝나기 1초 전부터 깜빡)
+      const uy = base - PH * G.size - 6;
+      g.strokeStyle = '#57534e'; g.lineWidth = 3; g.beginPath(); g.moveTo(x, uy - 14); g.lineTo(x, base - 24 * G.size); g.stroke();
+      for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? '#fde047' : '#3b82f6'; g.beginPath(); g.moveTo(x, uy - 22); g.arc(x, uy + 6, 36, Math.PI + i * Math.PI / 6, Math.PI + (i + 1) * Math.PI / 6); g.closePath(); g.fill(); }
+      g.strokeStyle = '#1e3a8a'; g.lineWidth = 1.5; g.beginPath(); g.arc(x, uy + 6, 36, Math.PI, 0); g.stroke();
+    }
     if (G.shield > 0) {
       g.strokeStyle = `rgba(248,250,252,${0.5 + 0.3 * Math.sin(performance.now() / 120)})`; g.lineWidth = 3;
       g.beginPath(); g.arc(x, base - 26, 34, Math.PI * 1.05, Math.PI * 1.95); g.stroke();
@@ -462,7 +564,8 @@ function runDdong(el, modeK) {
     if (G.shake > 0) g.translate((Math.random() - 0.5) * 10 * G.shake / 0.4, (Math.random() - 0.5) * 8 * G.shake / 0.4);
     // 하늘
     const sky = g.createLinearGradient(0, 0, 0, GROUND);
-    if (G.fury > 0) { sky.addColorStop(0, '#450a0a'); sky.addColorStop(1, '#9a3412'); }
+    if (G.happy > 0) { sky.addColorStop(0, '#fbbf24'); sky.addColorStop(1, '#fef08a'); }
+    else if (G.fury > 0) { sky.addColorStop(0, '#450a0a'); sky.addColorStop(1, '#9a3412'); }
     else { sky.addColorStop(0, '#1e3a5f'); sky.addColorStop(1, G.slow > 0 ? '#5b8bb8' : '#7dd3fc'); }
     g.fillStyle = sky; g.fillRect(-10, -10, LW + 20, GROUND + 10);
     // 먼 산·집
@@ -479,11 +582,26 @@ function runDdong(el, modeK) {
       g.globalAlpha = 1;
     }
     drawCloud();
+    for (const c of G.loot) {
+      if (c.k === 'coin') {                         // 빙글빙글 도는 동전(똥 무늬)
+        const w = Math.max(0.25, Math.abs(Math.cos(c.t * 5)));
+        g.save(); g.translate(c.x, c.y); g.scale(w, 1);
+        g.fillStyle = '#b45309'; g.beginPath(); g.arc(0, 0, 10.5, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#facc15'; g.beginPath(); g.arc(0, 0, 8.8, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#b45309'; g.beginPath(); g.ellipse(0, 3, 5, 2, 0, 0, Math.PI * 2); g.ellipse(0, 0, 3.6, 1.8, 0, 0, Math.PI * 2); g.ellipse(0.3, -2.8, 2, 1.8, 0, 0, Math.PI * 2); g.fill();
+        g.restore();
+      } else {
+        const b = 1 + Math.sin(c.t * 6) * 0.08; g.save(); g.translate(c.x, c.y); g.scale(b, b);
+        g.fillStyle = ['#f43f5e', '#fb7185', '#fda4af'][c.hue]; g.beginPath(); g.moveTo(0, 8); g.bezierCurveTo(-14, -2, -8, -12, 0, -5); g.bezierCurveTo(8, -12, 14, -2, 0, 8); g.fill();
+        g.fillStyle = 'rgba(255,255,255,.6)'; g.beginPath(); g.arc(-4, -4, 1.7, 0, Math.PI * 2); g.fill(); g.restore();
+      }
+    }
     // 아이템
     for (const it of G.items) {
-      g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.arc(it.x, it.y, 15 + Math.sin(it.t * 8) * 1.5, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = '#fde047'; g.lineWidth = 2.5; g.stroke();
-      g.font = '18px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(DD_ITEMS[it.k].emoji, it.x, it.y + 1);
+      const I = DD_ITEMS[it.k];
+      g.fillStyle = I.cls === 'bad' ? 'rgba(233,213,255,.95)' : 'rgba(255,255,255,.95)'; g.beginPath(); g.arc(it.x, it.y, 16 + Math.sin(it.t * 8) * 1.5, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = I.cls === 'bad' ? '#9333ea' : I.cls === 'now' ? '#22c55e' : '#facc15'; g.lineWidth = 3; g.stroke();
+      ddIcon(it.k, it.x, it.y + 1, 18);
     }
     for (const p of G.poops) drawPoop(p.x, p.y, p.r, p.rot, p.fury || p.type === 'split');
     drawKid();
@@ -499,11 +617,14 @@ function runDdong(el, modeK) {
     g.fillRect(0, GROUND + 8, LW * 0.36 - 2, LH - GROUND - 8); g.fillRect(LW * 0.64 + 2, GROUND + 8, LW * 0.36 - 2, LH - GROUND - 8);
     g.fillStyle = 'rgba(255,255,255,.75)'; g.font = '900 24px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('◀', LW * 0.18, cy); g.fillText('▶', LW * 0.82, cy);
-    g.fillStyle = G.held ? 'rgba(253,224,71,.95)' : 'rgba(255,255,255,.25)';
-    g.beginPath(); g.arc(LW / 2, cy, 22, 0, Math.PI * 2); g.fill();
-    g.font = '22px system-ui'; g.fillStyle = '#111';
-    g.fillText(G.held ? DD_ITEMS[G.held].emoji : '·', LW / 2, cy + 1);
-    if (G.held) { g.font = '800 10px system-ui'; g.fillStyle = '#fff'; g.fillText('눌러서 쓰기', LW / 2, cy + 30 > LH - 4 ? LH - 6 : cy + 30); }
+    const n0 = G.held.length;
+    g.fillStyle = n0 ? 'rgba(253,224,71,.95)' : 'rgba(255,255,255,.25)';
+    g.beginPath(); g.arc(LW / 2 - 10, cy, 22, 0, Math.PI * 2); g.fill();
+    g.fillStyle = n0 > 1 ? 'rgba(254,243,199,.95)' : 'rgba(255,255,255,.2)';       // 다음에 쓸 것
+    g.beginPath(); g.arc(LW / 2 + 27, cy + 8, 13, 0, Math.PI * 2); g.fill();
+    if (n0) ddIcon(G.held[0], LW / 2 - 10, cy + 1, 22);
+    if (n0 > 1) ddIcon(G.held[1], LW / 2 + 27, cy + 9, 13);
+    if (n0) { g.font = '800 10px system-ui'; g.fillStyle = '#fff'; g.fillText('눌러서 쓰기', LW / 2 - 10, LH - 6); }
 
     // 점수·상태
     g.textAlign = 'left'; g.textBaseline = 'top';
@@ -515,8 +636,9 @@ function runDdong(el, modeK) {
     if (M.lives > 1) { g.font = '16px system-ui'; g.fillText('❤️'.repeat(Math.max(0, G.lives)) + '🤍'.repeat(M.lives - Math.max(0, G.lives)), LW - 8, 80); }
     let sy = M.lives > 1 ? 102 : 80;
     g.font = '800 12px system-ui';
-    if (G.shield > 0) { g.fillText(`🧻 ${G.shield.toFixed(1)}초`, LW - 8, sy); sy += 16; }
-    if (G.slow > 0) { g.fillText(`⏳ ${G.slow.toFixed(1)}초`, LW - 8, sy); sy += 16; }
+    for (const k in DD_ITEMS) if (DD_ITEMS[k].sec && G[k] > 0) {                  // 지금 걸린 효과와 남은 시간
+      g.fillStyle = DD_ITEMS[k].cls === 'bad' ? '#e9d5ff' : '#fff'; g.fillText(`${DD_ITEMS[k].emoji} ${G[k].toFixed(1)}초`, LW - 8, sy); sy += 16; }
+    if (G.happy > 0) { g.fillStyle = '#9f1239'; g.fillText(`💛 ${G.happy.toFixed(1)}초`, LW - 8, sy); }
     if (G.fury > 0) { g.fillStyle = '#fca5a5'; g.fillText(`💢 ${Math.max(0, G.fury).toFixed(1)}초`, LW - 8, sy); }
 
     if (G.flash > 0) { g.fillStyle = `rgba(255,255,255,${G.flash})`; g.fillRect(0, 0, LW, LH); }

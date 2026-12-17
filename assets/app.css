@@ -1143,3 +1143,10 @@ body[data-game="hwatu"] {
 .kb-a { background:#dc2626; margin-top:-26px; }
 .kb-b { background:#2563eb; margin-top:26px; }
 @media (max-width:380px) { .kb-dpad { grid-template-columns:repeat(3, 52px); grid-template-rows:repeat(3, 52px); } .kb-ab button { width:60px; height:60px; } }
+.dd-items { margin-top: 10px; background: rgba(255,255,255,.06); border-radius: 12px; padding: 8px 12px; text-align: left; }
+.dd-items summary { cursor: pointer; font-weight: 800; text-align: center; padding: 4px 0; }
+.dd-items h4 { margin: 10px 0 4px; font-size: .85rem; }
+.dd-it { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: .85rem; }
+.dd-it i { font-style: normal; font-weight: 900; width: 26px; text-align: center; font-size: 1.1rem; flex: none; }
+.dd-it b { width: 84px; flex: none; }
+.dd-it span { opacity: .8; }
